@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="conjin-bg" x1="48" y1="48" x2="464" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="52%" stop-color="#C026D3" />
+      <stop offset="100%" stop-color="#F43F5E" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="128" fill="url(#conjin-bg)" />
+  <path
+    d="M272 148C196 148 136 198 136 260C136 322 196 372 272 372"
+    stroke="#FFFFFF"
+    stroke-width="42"
+    stroke-linecap="round"
+  />
+  <path
+    d="M332 188V300C332 346 298 376 254 376"
+    stroke="#FFFFFF"
+    stroke-opacity="0.92"
+    stroke-width="42"
+    stroke-linecap="round"
+  />
+  <circle cx="332" cy="132" r="27" fill="#FDE68A" />
+</svg>

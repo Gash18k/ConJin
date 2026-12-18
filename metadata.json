@@ -1,0 +1,6 @@
+{
+  "name": "Connectly",
+  "description": "Private, interest-led social connection platform with verified age eligibility, compatibility matching, mutual-only messaging, and moderation controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

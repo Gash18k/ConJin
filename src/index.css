@@ -1,0 +1,86 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #08070d;
+  --c-surface: #12101b;
+  --c-surface-2: #191626;
+  --c-surface-hover: rgba(255, 255, 255, 0.05);
+  --c-input: #0b0912;
+  --c-border: rgba(255, 255, 255, 0.09);
+  --c-border-strong: rgba(255, 255, 255, 0.17);
+  --c-text: #f5f3ff;
+  --c-text-2: #c5bfd9;
+  --c-text-muted: #8b84a3;
+  --c-accent-soft: rgba(139, 92, 246, 0.16);
+  --c-accent-text: #c4b5fd;
+  --c-rose-soft: rgba(244, 63, 94, 0.15);
+  --c-rose-text: #fda4af;
+  --c-nav-bg: rgba(8, 7, 13, 0.88);
+  --c-shadow: 0 22px 48px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --c-bg: #f8f6fb;
+  --c-surface: #ffffff;
+  --c-surface-2: #f1edf8;
+  --c-surface-hover: rgba(109, 40, 217, 0.05);
+  --c-input: #faf9fd;
+  --c-border: rgba(23, 17, 38, 0.09);
+  --c-border-strong: rgba(23, 17, 38, 0.18);
+  --c-text: #161124;
+  --c-text-2: #463e5c;
+  --c-text-muted: #6f6787;
+  --c-accent-soft: rgba(124, 58, 237, 0.1);
+  --c-accent-text: #6d28d9;
+  --c-rose-soft: rgba(225, 29, 72, 0.1);
+  --c-rose-text: #be123c;
+  --c-nav-bg: rgba(248, 246, 251, 0.9);
+  --c-shadow: 0 18px 40px rgba(24, 16, 48, 0.08);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--c-bg);
+    color: var(--c-text);
+  }
+
+  body {
+    background-color: var(--c-bg);
+    color: var(--c-text);
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
