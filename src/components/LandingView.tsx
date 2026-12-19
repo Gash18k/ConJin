@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowRight, Shield } from 'lucide-react';
+import loungeHero from '../assets/images/hero_connectly_lounge_1797598907068.jpg';
 import { ConJinLogo } from './ConJinLogo';
-import { PWAInstallButton } from './PWAInstallBanner';
 
 interface LandingViewProps {
   onStartRegister: () => void;
@@ -16,17 +16,28 @@ export const LandingView: React.FC<LandingViewProps> = ({
 }) => {
   return (
     <div className="relative h-full w-full flex flex-col items-center justify-center overflow-hidden px-4 py-8">
+      {/* Full-bleed atmospheric backdrop */}
+      <img
+        src={loungeHero}
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center scale-[1.02] opacity-[var(--c-auth-img-opacity)] transition-opacity duration-300"
+      />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle_at_center,rgba(139,92,246,0.20)_0%,rgba(244,63,94,0.10)_45%,transparent_72%)]"
+        className="pointer-events-none absolute inset-0 [background-image:var(--c-auth-scrim)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(139,92,246,0.16)_0%,rgba(244,63,94,0.08)_42%,transparent_72%)]"
       />
 
-      <div className="relative w-full max-w-[390px] rounded-[2rem] border border-[var(--c-border-strong)] bg-[var(--c-surface)] p-7 sm:p-8 shadow-[var(--c-shadow)] text-center">
+      <div className="relative z-10 w-full max-w-[390px] rounded-[2rem] border border-[var(--c-border-strong)] bg-[var(--c-auth-card)] backdrop-blur-xl p-7 sm:p-8 shadow-[var(--c-shadow)] text-center">
         <div className="flex justify-center">
-          <ConJinLogo size="lg" className="shadow-lg shadow-rose-500/20" />
+          <ConJinLogo size="lg" className="shadow-lg shadow-rose-500/25" />
         </div>
 
-        <h1 className="mt-5 font-display text-2xl font-bold tracking-tight text-[var(--c-text)]">
+        <h1 className="mt-5 font-display text-3xl font-bold tracking-tight text-[var(--c-text)]">
           ConJin
         </h1>
         <p className="mt-1.5 text-sm text-[var(--c-text-2)]">
@@ -37,7 +48,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <button
             type="button"
             onClick={onStartRegister}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 to-rose-500 px-5 py-3.5 text-sm font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer shadow-lg shadow-violet-600/20"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 to-rose-500 px-5 py-3.5 text-sm font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer shadow-lg shadow-violet-600/25"
           >
             Create Account
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -46,14 +57,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <button
             type="button"
             onClick={onStartLogin}
-            className="w-full inline-flex items-center justify-center rounded-2xl border border-[var(--c-border-strong)] bg-[var(--c-input)] px-5 py-3.5 text-sm font-semibold text-[var(--c-text)] hover:bg-[var(--c-surface-hover)] transition-colors cursor-pointer"
+            className="w-full inline-flex items-center justify-center rounded-2xl border border-[var(--c-border-strong)] bg-[var(--c-input)]/85 px-5 py-3.5 text-sm font-semibold text-[var(--c-text)] hover:bg-[var(--c-surface-hover)] transition-colors cursor-pointer"
           >
             Sign In
           </button>
-
-          <div className="flex justify-center">
-            <PWAInstallButton />
-          </div>
         </div>
 
         <div className="mt-6 pt-5 border-t border-[var(--c-border)] flex items-center justify-between text-xs text-[var(--c-text-muted)]">

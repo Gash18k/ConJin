@@ -1,5 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import loungeHero from '../assets/images/hero_connectly_lounge_1797598907068.jpg';
 import { api } from '../lib/api';
 import { isEligibleAge } from '../shared/matching';
 import { normalizeMobileNumber, validateMobileNumber, validateOtpCode } from '../shared/validation';
@@ -42,6 +54,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [otpVerifiedForMobile, setOtpVerifiedForMobile] = useState('');
   const [otpPreviewCode, setOtpPreviewCode] = useState('');
   const [otpMaskedTarget, setOtpMaskedTarget] = useState('');
+  const [ntfyTopic, setNtfyTopic] = useState('');
+  const [ntfyUrl, setNtfyUrl] = useState('');
+  const [copiedTopic, setCopiedTopic] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [displayName, setDisplayName] = useState('');
@@ -88,6 +103,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
       setOtpVerifiedForMobile('');
       setOtpCode('');
       setOtpPreviewCode('');
+      setNtfyTopic('');
+      setNtfyUrl('');
+    }
+  };
+
+  const handleCopyTopic = async () => {
+    if (!ntfyTopic) return;
+    try {
+      await navigator.clipboard.writeText(ntfyTopic);
+      setCopiedTopic(true);
+      window.setTimeout(() => setCopiedTopic(false), 2000);
+    } catch {
+      // ignore clipboard errors
     }
   };
 
@@ -98,8 +126,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
       const res = await api.sendOtp(mobileNumber, 'register');
       setOtpMaskedTarget(res.maskedNumber);
       setOtpPreviewCode(res.previewCode ?? '');
+      setNtfyTopic(res.ntfyTopic ?? '');
+      setNtfyUrl(res.ntfyUrl ?? '');
       setOtpCode('');
-      setResendCooldown(30);
+      setResendCooldown(15);
       if (goToStep2) {
         setStep(2);
       }
@@ -223,18 +253,29 @@ export const AuthView: React.FC<AuthViewProps> = ({
   // Dedicated, minimal Sign In screen
   if (isLogin) {
     return (
-      <div className="min-h-full flex flex-col items-center justify-center px-4 py-10">
-        <div className="w-full max-w-sm">
+      <div className="relative min-h-full w-full flex flex-col items-center justify-center px-4 py-10 overflow-hidden">
+        <img
+          src={loungeHero}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center scale-[1.02] opacity-[var(--c-auth-img-opacity)] transition-opacity duration-300"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 [background-image:var(--c-auth-scrim)]"
+        />
+
+        <div className="relative z-10 w-full max-w-sm">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--c-text-muted)] hover:text-[var(--c-text)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--c-text-2)] hover:text-[var(--c-text)] transition-colors cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back
           </button>
 
-          <div className="mt-5 rounded-[1.75rem] border border-[var(--c-border-strong)] bg-[var(--c-surface)] p-7 shadow-[var(--c-shadow)]">
+          <div className="mt-5 rounded-[1.75rem] border border-[var(--c-border-strong)] bg-[var(--c-auth-card)] backdrop-blur-xl p-7 shadow-[var(--c-shadow)]">
             <div className="flex items-center gap-2.5">
               <ConJinLogo size="md" />
               <div>
@@ -337,17 +378,29 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   // Dedicated 3-step Registration flow using Mobile Number + OTP Verification + Password
   return (
-    <div className="min-h-full flex flex-col justify-center mx-auto max-w-xl px-4 py-8 sm:px-6">
-      <button
-        type="button"
-        onClick={handleBackNavigation}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--c-text-muted)] hover:text-[var(--c-text)] transition-colors cursor-pointer"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-        {step > 1 ? 'Back to essentials' : 'Back'}
-      </button>
+    <div className="relative min-h-full w-full flex flex-col items-center justify-center px-4 py-8 sm:px-6 overflow-hidden">
+      <img
+        src={loungeHero}
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center scale-[1.02] opacity-[var(--c-auth-img-opacity)] transition-opacity duration-300"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 [background-image:var(--c-auth-scrim)]"
+      />
 
-      <div className="mt-5 rounded-[1.75rem] border border-[var(--c-border-strong)] bg-[var(--c-surface)] p-6 sm:p-8 shadow-[var(--c-shadow)]">
+      <div className="relative z-10 w-full max-w-xl">
+        <button
+          type="button"
+          onClick={handleBackNavigation}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--c-text-2)] hover:text-[var(--c-text)] transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          {step > 1 ? 'Back to essentials' : 'Back'}
+        </button>
+
+        <div className="mt-5 rounded-[1.75rem] border border-[var(--c-border-strong)] bg-[var(--c-auth-card)] backdrop-blur-xl p-6 sm:p-8 shadow-[var(--c-shadow)]">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <ConJinLogo size="md" />
@@ -507,10 +560,55 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   </div>
                 </div>
 
+                {ntfyTopic && (
+                  <div className="mt-3 rounded-xl border border-violet-500/25 bg-[var(--c-accent-soft)] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[var(--c-text-2)]">
+                        Delivered via <span className="font-semibold text-[var(--c-accent-text)]">ntfy</span> push topic
+                      </span>
+                      <a
+                        href={ntfyUrl || `https://ntfy.sh/${encodeURIComponent(ntfyTopic)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--c-accent-text)] hover:underline"
+                      >
+                        Open ntfy
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--c-border-strong)] bg-[var(--c-surface)] px-2.5 py-1.5">
+                      <code data-testid="ntfy-topic" className="font-mono text-xs text-[var(--c-text)] truncate">
+                        {ntfyTopic}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyTopic()}
+                        aria-label="Copy ntfy topic"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--c-accent-text)] hover:opacity-80 cursor-pointer shrink-0"
+                      >
+                        {copiedTopic ? (
+                          <>
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                            Copy
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-[var(--c-text-muted)]">
+                      Subscribe to this topic in the free ntfy app or browser, then tap Resend OTP if needed.
+                    </p>
+                  </div>
+                )}
+
                 {otpPreviewCode && (
                   <div className="mt-3 rounded-xl border border-violet-500/25 bg-[var(--c-accent-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2">
                     <span className="text-xs text-[var(--c-text-2)]">
-                      SMS preview code (no live SMS gateway configured)
+                      Preview verification code
                     </span>
                     <span
                       data-testid="otp-preview-code"
@@ -665,6 +763,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             Sign in
           </button>
         </p>
+        </div>
       </div>
     </div>
   );

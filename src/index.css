@@ -26,6 +26,9 @@
   --c-rose-text: #fda4af;
   --c-nav-bg: rgba(8, 7, 13, 0.88);
   --c-shadow: 0 22px 48px rgba(0, 0, 0, 0.45);
+  --c-auth-scrim: linear-gradient(to bottom, rgba(8, 7, 13, 0.82), rgba(11, 8, 22, 0.68), rgba(8, 7, 13, 0.94));
+  --c-auth-card: rgba(18, 16, 27, 0.88);
+  --c-auth-img-opacity: 0.56;
 }
 
 [data-theme="light"] {
@@ -46,6 +49,9 @@
   --c-rose-text: #be123c;
   --c-nav-bg: rgba(248, 246, 251, 0.9);
   --c-shadow: 0 18px 40px rgba(24, 16, 48, 0.08);
+  --c-auth-scrim: linear-gradient(to bottom, rgba(248, 246, 251, 0.84), rgba(246, 242, 252, 0.72), rgba(238, 231, 249, 0.92));
+  --c-auth-card: rgba(255, 255, 255, 0.92);
+  --c-auth-img-opacity: 0.34;
 }
 
 @layer base {

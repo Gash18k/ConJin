@@ -1,43 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { NotificationItem } from '../src/shared/types';
 import { emitToUser } from './realtime';
-
-export function hasTwilioSmsConfig(): boolean {
-  return Boolean(
-    process.env.TWILIO_ACCOUNT_SID?.trim() &&
-      process.env.TWILIO_AUTH_TOKEN?.trim() &&
-      process.env.TWILIO_FROM_NUMBER?.trim()
-  );
-}
-
-export async function trySendTwilioSms(to: string, message: string): Promise<boolean> {
-  const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
-  const token = process.env.TWILIO_AUTH_TOKEN?.trim();
-  const from = process.env.TWILIO_FROM_NUMBER?.trim();
-  if (!sid || !token || !from || !to) {
-    return false;
-  }
-
-  try {
-    const auth = Buffer.from(`${sid}:${token}`).toString('base64');
-    const body = new URLSearchParams({
-      To: to.startsWith('+') ? to : `+${to}`,
-      From: from,
-      Body: message,
-    });
-    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${auth}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+import { resolveSmsProvider, sendMobileMessage } from './smsProviders';
 
 export function dispatchMobileNotification(
   db: DatabaseSync,
@@ -54,12 +18,15 @@ export function dispatchMobileNotification(
 
   if (!recipient) return null;
 
-  const hasSmsConfig = hasTwilioSmsConfig();
-
+  const provider = resolveSmsProvider();
   const channel: NotificationItem['channel'] =
-    hasSmsConfig && recipient.mobile_alerts_enabled ? 'sms' : 'mobile_push';
+    !recipient.mobile_alerts_enabled || provider === 'preview'
+      ? 'mobile_push'
+      : provider === 'ntfy'
+      ? 'ntfy'
+      : 'sms';
   const deliveryStatus: NotificationItem['deliveryStatus'] =
-    hasSmsConfig && recipient.mobile_alerts_enabled ? 'sent' : 'delivered';
+    recipient.mobile_alerts_enabled && provider !== 'preview' ? 'sent' : 'delivered';
 
   const ins = db
     .prepare(
@@ -107,8 +74,13 @@ export function dispatchMobileNotification(
   };
 
   if (recipient.mobile_alerts_enabled) {
-    if (hasSmsConfig) {
-      void trySendTwilioSms(recipient.mobile_number, `ConJin: ${params.title} — ${params.body}`);
+    if (provider !== 'preview') {
+      void sendMobileMessage({
+        to: recipient.mobile_number,
+        title: `ConJin - ${params.title}`,
+        message: `${params.body}`,
+        tags: params.type === 'message' ? 'speech_balloon' : params.type === 'connection_accepted' ? 'sparkles' : 'bell',
+      });
     }
     emitToUser(params.userId, 'notification:new', item);
   }

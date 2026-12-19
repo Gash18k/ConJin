@@ -57,8 +57,10 @@ export const api = {
   sendOtp: (mobileNumber: string, purpose: 'register' | 'verify' = 'register') =>
     request<{
       ok: boolean;
-      deliveryChannel: 'sms' | 'preview';
+      deliveryChannel: 'ntfy' | 'sms' | 'preview';
       maskedNumber: string;
+      ntfyTopic?: string;
+      ntfyUrl?: string;
       expiresInSeconds: number;
       previewCode?: string;
     }>('/api/auth/otp/send', {

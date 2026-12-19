@@ -15,6 +15,7 @@ import type { ThemeMode } from '../hooks/useTheme';
 import type { AuthUser, NotificationItem } from '../shared/types';
 import { Avatar } from './Avatar';
 import { ConJinLogo } from './ConJinLogo';
+import { PWAInstallButton } from './PWAInstallBanner';
 
 export type AppScreen =
   | 'landing'
@@ -109,7 +110,8 @@ export const Navbar: React.FC<AppShellProps> = ({
   if (!isAuthenticatedApp) {
     return (
       <div className="relative h-dvh w-screen overflow-hidden flex flex-col bg-[var(--c-bg)] text-[var(--c-text)] transition-colors">
-        <div className="fixed top-4 right-4 z-40">
+        <div className="fixed top-4 right-4 z-50 flex items-center gap-2">
+          <PWAInstallButton variant="icon" />
           <ThemeToggleButton theme={theme} onToggleTheme={onToggleTheme} />
         </div>
         <main className="flex-1 overflow-y-auto overscroll-contain">{children}</main>
@@ -313,7 +315,7 @@ export const Navbar: React.FC<AppShellProps> = ({
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-xs font-semibold text-[var(--c-text)]">{item.title}</p>
                               <span className="font-mono text-[10px] uppercase text-[var(--c-accent-text)]">
-                                {item.channel === 'sms' ? 'SMS' : 'Mobile'}
+                                {item.channel === 'ntfy' ? 'ntfy' : item.channel === 'sms' ? 'SMS' : 'Mobile'}
                               </span>
                             </div>
                             <p className="text-xs text-[var(--c-text-2)] leading-relaxed">{item.body}</p>
@@ -350,6 +352,7 @@ export const Navbar: React.FC<AppShellProps> = ({
             >
               Sign Out
             </button>
+            <PWAInstallButton variant="icon" />
             <ThemeToggleButton theme={theme} onToggleTheme={onToggleTheme} />
           </div>
         </header>

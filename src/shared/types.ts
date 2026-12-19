@@ -22,6 +22,7 @@ export interface AuthUser {
   mobileNumber: string;
   mobileVerified: boolean;
   mobileAlertsEnabled: boolean;
+  ntfyTopic?: string;
   role: UserRole;
   status: AccountStatus;
   displayName: string;
@@ -115,7 +116,7 @@ export interface NotificationItem {
   title: string;
   body: string;
   targetMobile: string;
-  channel: 'sms' | 'mobile_push';
+  channel: 'ntfy' | 'sms' | 'mobile_push';
   deliveryStatus: 'sent' | 'delivered';
   isRead: boolean;
   createdAt: string;

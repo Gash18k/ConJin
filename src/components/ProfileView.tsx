@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Camera, CheckCircle2, Lock, Shield, ShieldCheck, Smartphone } from 'lucide-react';
+import { Bell, Camera, Check, CheckCircle2, Copy, ExternalLink, Lock, Shield, ShieldCheck, Smartphone } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AuthUser, BlockedUserItem, Interest, VisibilityMode } from '../shared/types';
 import { Avatar } from './Avatar';
@@ -36,6 +36,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [togglingAlerts, setTogglingAlerts] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
+  const [copiedTopic, setCopiedTopic] = useState(false);
   const [browserPermission, setBrowserPermission] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   );
@@ -262,6 +263,50 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 />
               </button>
             </div>
+
+            {user.ntfyTopic && (
+              <div className="rounded-xl border border-[var(--c-border)] bg-[var(--c-input)] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[var(--c-text-2)]">
+                    ntfy Push Topic (free)
+                  </span>
+                  <a
+                    href={`https://ntfy.sh/${encodeURIComponent(user.ntfyTopic)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--c-accent-text)] hover:underline"
+                  >
+                    Open ntfy
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--c-border-strong)] bg-[var(--c-surface)] px-2.5 py-1.5">
+                  <code className="font-mono text-xs text-[var(--c-text)] truncate">{user.ntfyTopic}</code>
+                  <button
+                    type="button"
+                    aria-label="Copy ntfy topic"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(user.ntfyTopic || '');
+                      setCopiedTopic(true);
+                      window.setTimeout(() => setCopiedTopic(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--c-accent-text)] hover:opacity-80 cursor-pointer shrink-0"
+                  >
+                    {copiedTopic ? (
+                      <>
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2">
               <button

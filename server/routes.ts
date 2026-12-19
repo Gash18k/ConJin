@@ -38,8 +38,15 @@ import type {
   VisibilityMode,
 } from '../src/shared/types';
 import { UPLOAD_DIR } from './db';
-import { dispatchMobileNotification, hasTwilioSmsConfig, trySendTwilioSms } from './notifications';
+import { dispatchMobileNotification } from './notifications';
 import { emitToUser } from './realtime';
+import {
+  deriveNtfyTopic,
+  getNtfyPrefix,
+  getNtfyUrl,
+  resolveSmsProvider,
+  sendMobileMessage,
+} from './smsProviders';
 import {
   clearSessionCookie,
   createRateLimiter,
@@ -114,6 +121,7 @@ function getAuthUserById(db: DatabaseSync, userId: number): AuthUser | null {
     mobileNumber: row.mobile_number,
     mobileVerified: Boolean(row.mobile_verified),
     mobileAlertsEnabled: Boolean(row.mobile_alerts_enabled),
+    ntfyTopic: deriveNtfyTopic(getNtfyPrefix(), row.mobile_number),
     role: row.role,
     status: row.status,
     displayName: row.display_name,
@@ -316,20 +324,28 @@ export function createApiRouter(db: DatabaseSync): express.Router {
       'INSERT INTO mobile_otps (mobile_number, code_hash, attempts, expires_at) VALUES (?, ?, 0, ?)'
     ).run(mobileNumber, codeHash, expiresAt);
 
-    const smsConfigured = hasTwilioSmsConfig();
-    if (smsConfigured) {
-      const sent = await trySendTwilioSms(
-        mobileNumber,
-        `Your ConJin verification code is ${code}. It expires in 10 minutes.`
-      );
-      if (!sent) {
-        res.status(502).json({ error: 'Unable to dispatch SMS verification code. Please try again.' });
+    const provider = resolveSmsProvider();
+    if (provider !== 'preview') {
+      const result = await sendMobileMessage({
+        to: mobileNumber,
+        title: 'ConJin Verification Code',
+        message: `Your ConJin verification code is ${code}. It expires in 10 minutes.`,
+        priority: 'high',
+        tags: 'lock',
+      });
+      if (!result.ok) {
+        res.status(502).json({
+          error: result.error || `Unable to dispatch OTP via ${provider}. Please try again.`,
+        });
         return;
       }
+      const ntfyTopic = result.topic;
       res.json({
         ok: true,
-        deliveryChannel: 'sms',
+        deliveryChannel: provider === 'ntfy' ? 'ntfy' : 'sms',
         maskedNumber: maskMobileNumber(mobileNumber),
+        ntfyTopic,
+        ntfyUrl: ntfyTopic ? getNtfyUrl(ntfyTopic) : undefined,
         expiresInSeconds: 600,
       });
       return;
