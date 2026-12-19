@@ -37,6 +37,12 @@ import type {
   UserRole,
   VisibilityMode,
 } from '../src/shared/types';
+import {
+  ADMIN_PASSWORD_LOCKED_MESSAGE,
+  canSetupAdmin,
+  getAdminLockStatus,
+  isAdminConfiguredViaEnv,
+} from './adminPolicy';
 import { UPLOAD_DIR } from './db';
 import { dispatchMobileNotification } from './notifications';
 import { emitToUser } from './realtime';
@@ -266,7 +272,12 @@ export function createApiRouter(db: DatabaseSync): express.Router {
   }
 
   router.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'conjin' });
+    try {
+      db.prepare('SELECT 1').get();
+      res.json({ status: 'ok', service: 'conjin', database: 'connected' });
+    } catch {
+      res.status(503).json({ status: 'error', service: 'conjin', database: 'unavailable' });
+    }
   });
 
   // Safe static avatar serving with strict path confinement
@@ -1293,26 +1304,25 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     res.status(201).json({ reportId: Number(ins.lastInsertRowid) });
   });
 
-  // Admin Access & Moderation Dashboard
+  // Admin Access & Moderation Dashboard (write-once immutable admin password)
   router.get('/admin/status', attachOptionalAuth, (req: AuthedRequest, res) => {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+    const configuredViaEnv = isAdminConfiguredViaEnv();
     const adminRow = db.prepare('SELECT id FROM admin_config WHERE id = 1').get();
-    res.json({
-      configuredViaEnv: envPasscode.length > 0,
+    const lockStatus = getAdminLockStatus({
+      configuredViaEnv,
       claimed: Boolean(adminRow),
+    });
+    res.json({
+      ...lockStatus,
       isAdminSession: req.auth?.role === 'admin',
     });
   });
 
   router.post('/admin/setup', authRateLimiter, attachOptionalAuth, (req: AuthedRequest, res) => {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
-    if (envPasscode.length > 0) {
-      res.status(409).json({ error: 'Admin passcode is configured via environment secrets.' });
-      return;
-    }
+    const configuredViaEnv = isAdminConfiguredViaEnv();
     const existing = db.prepare('SELECT id FROM admin_config WHERE id = 1').get();
-    if (existing) {
-      res.status(409).json({ error: 'Admin credentials have already been claimed.' });
+    if (!canSetupAdmin({ configuredViaEnv, claimed: Boolean(existing) })) {
+      res.status(409).json({ error: ADMIN_PASSWORD_LOCKED_MESSAGE, passwordLocked: true });
       return;
     }
 
@@ -1323,13 +1333,28 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     }
 
     const hash = hashPassword(password);
-    db.prepare('INSERT INTO admin_config (id, passcode_hash) VALUES (1, ?)').run(hash);
+    try {
+      db.prepare('INSERT INTO admin_config (id, passcode_hash, is_locked) VALUES (1, ?, 1)').run(hash);
+    } catch {
+      res.status(409).json({ error: ADMIN_PASSWORD_LOCKED_MESSAGE, passwordLocked: true });
+      return;
+    }
 
     const sessionUserId = req.auth?.userId ?? 0;
     const token = signSessionToken(sessionUserId, 'admin');
     setSessionCookie(res, req, token);
-    res.status(201).json({ isAdminSession: true, token });
+    res.status(201).json({ isAdminSession: true, token, passwordLocked: true });
   });
+
+  // Explicitly block any attempt to modify, reset, or remove the admin password
+  const rejectAdminPasswordChange = (_req: Request, res: Response): void => {
+    res.status(403).json({ error: ADMIN_PASSWORD_LOCKED_MESSAGE, passwordLocked: true });
+  };
+  router.all('/admin/password', rejectAdminPasswordChange);
+  router.all('/admin/reset', rejectAdminPasswordChange);
+  router.put('/admin/setup', rejectAdminPasswordChange);
+  router.patch('/admin/setup', rejectAdminPasswordChange);
+  router.delete('/admin/setup', rejectAdminPasswordChange);
 
   router.post('/admin/login', authRateLimiter, attachOptionalAuth, (req: AuthedRequest, res) => {
     const passcode = String(req.body?.passcode ?? '');

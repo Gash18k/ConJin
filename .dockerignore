@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-server
+dev-dist
+instance
+.git
+.env
+.env.local
+.playwright-cli
+.aistudio
+*.log

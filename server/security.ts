@@ -197,8 +197,15 @@ export function extractTokenFromRequest(req: Request): { token: string | null; v
   return { token: null, viaCookie: false };
 }
 
+function getFirstHeaderValue(header: string | string[] | undefined): string {
+  const raw = Array.isArray(header) ? header[0] : header;
+  if (!raw) return '';
+  return raw.split(',')[0].trim();
+}
+
 export function setSessionCookie(res: Response, req: Request, token: string): void {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const forwardedProto = getFirstHeaderValue(req.headers['x-forwarded-proto']).toLowerCase();
+  const isHttps = req.secure || forwardedProto === 'https';
   const isLocalhost = req.hostname === 'localhost' || req.hostname === '127.0.0.1';
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
@@ -215,7 +222,8 @@ export function setSessionCookie(res: Response, req: Request, token: string): vo
 }
 
 export function clearSessionCookie(res: Response, req: Request): void {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const forwardedProto = getFirstHeaderValue(req.headers['x-forwarded-proto']).toLowerCase();
+  const isHttps = req.secure || forwardedProto === 'https';
   const isLocalhost = req.hostname === 'localhost' || req.hostname === '127.0.0.1';
   const parts = [
     `${SESSION_COOKIE_NAME}=`,
@@ -238,7 +246,7 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
   }
 
   const origin = req.headers.origin;
-  const host = (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host;
+  const host = getFirstHeaderValue(req.headers['x-forwarded-host']) || getFirstHeaderValue(req.headers.host);
   const requestedWith = req.headers['x-requested-with'];
 
   if (origin && host) {

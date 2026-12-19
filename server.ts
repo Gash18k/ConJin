@@ -2,12 +2,12 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
-import { createServer as createViteServer } from 'vite';
-import { getDb } from './server/db';
+import { closeDb, getDb } from './server/db';
 import { attachWebSocketUpgrade } from './server/realtime';
 import { createApiRouter } from './server/routes';
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
 const isProd = process.env.NODE_ENV === 'production';
 
 async function startServer() {
@@ -33,6 +33,7 @@ async function startServer() {
   });
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -53,12 +54,28 @@ async function startServer() {
     });
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Connectly server listening on http://0.0.0.0:${PORT}`);
+  server.listen(PORT, HOST, () => {
+    console.log(`ConJin server listening on http://${HOST}:${PORT} (${isProd ? 'production' : 'development'})`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down ConJin server...`);
+    server.close(() => {
+      closeDb();
+      process.exit(0);
+    });
+    setTimeout(() => {
+      closeDb();
+      process.exit(1);
+    }, 10_000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start Connectly server:', err);
+  console.error('Failed to start ConJin server:', err);
+  closeDb();
   process.exit(1);
 });

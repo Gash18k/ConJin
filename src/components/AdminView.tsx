@@ -12,6 +12,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onAdminAuthenticated, onBa
   const [statusLoading, setStatusLoading] = useState(true);
   const [configuredViaEnv, setConfiguredViaEnv] = useState(false);
   const [claimed, setClaimed] = useState(false);
+  const [passwordLocked, setPasswordLocked] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   const [passcode, setPasscode] = useState('');
@@ -42,6 +43,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onAdminAuthenticated, onBa
       .then(async (res) => {
         setConfiguredViaEnv(res.configuredViaEnv);
         setClaimed(res.claimed);
+        setPasswordLocked(res.passwordLocked);
         setIsAdmin(res.isAdminSession);
         if (res.isAdminSession) {
           await loadDashboard();
@@ -67,6 +69,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onAdminAuthenticated, onBa
       const res = await api.setupAdmin(passcode);
       setAuthToken(res.token);
       setClaimed(true);
+      setPasswordLocked(res.passwordLocked);
       setIsAdmin(true);
       onAdminAuthenticated();
       await loadDashboard();
@@ -155,12 +158,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onAdminAuthenticated, onBa
             <span className="text-xs font-semibold">Moderation</span>
           </div>
           <h1 className="mt-2.5 font-display text-xl font-bold text-[var(--c-text)]">
-            {needsFirstRunSetup ? 'Set admin passcode' : 'Admin sign in'}
+            {needsFirstRunSetup ? 'Set permanent admin password' : 'Admin sign in'}
           </h1>
           <p className="mt-1 text-xs text-[var(--c-text-muted)]">
             {needsFirstRunSetup
-              ? 'Choose an 8+ character password to claim moderation.'
-              : 'Enter the server admin passcode.'}
+              ? 'Choose an 8+ character password. Once set, it is permanently locked and cannot be changed.'
+              : 'Enter the locked admin password. It cannot be changed or reset.'}
           </p>
 
           <form onSubmit={needsFirstRunSetup ? handleSetup : handleLogin} className="mt-5 space-y-4">
@@ -212,7 +215,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onAdminAuthenticated, onBa
               {authBusy
                 ? 'Verifying...'
                 : needsFirstRunSetup
-                  ? 'Claim Admin Console'
+                  ? 'Set & Lock Admin Password'
                   : 'Unlock Dashboard'}
             </button>
           </form>
@@ -233,6 +236,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onAdminAuthenticated, onBa
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--c-text)]">
             Admin Dashboard
           </h1>
+          {passwordLocked && (
+            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[var(--c-text-muted)]">
+              <Lock className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+              <span>Admin password is permanently locked and cannot be changed.</span>
+            </p>
+          )}
         </div>
 
         <div role="tablist" className="inline-flex rounded-xl border border-[var(--c-border-strong)] bg-[var(--c-surface)] p-1 self-start">

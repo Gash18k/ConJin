@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: conjin
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_PASSCODE
+        sync: false
+      - key: NTFY_TOPIC_PREFIX
+        value: conjin
+      - key: SMS_PROVIDER
+        value: ntfy
+    disk:
+      name: conjin-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -2,11 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const INSTANCE_DIR = path.resolve(process.cwd(), 'instance');
+const INSTANCE_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(process.cwd(), 'instance');
 export const UPLOAD_DIR = path.join(INSTANCE_DIR, 'uploads');
 const DB_PATH = path.join(INSTANCE_DIR, 'conjin.db');
 
 let dbInstance: DatabaseSync | null = null;
+
+export function closeDb(): void {
+  if (dbInstance) {
+    try {
+      dbInstance.close();
+    } catch {
+      // ignore close errors during shutdown
+    }
+    dbInstance = null;
+  }
+}
 
 export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
@@ -132,8 +145,21 @@ function createSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS admin_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       passcode_hash TEXT NOT NULL,
+      is_locked INTEGER NOT NULL DEFAULT 1 CHECK (is_locked = 1),
       claimed_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TRIGGER IF NOT EXISTS prevent_admin_password_update
+    BEFORE UPDATE ON admin_config
+    BEGIN
+      SELECT RAISE(ABORT, 'Admin password is permanently locked and cannot be changed');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS prevent_admin_password_delete
+    BEFORE DELETE ON admin_config
+    BEGIN
+      SELECT RAISE(ABORT, 'Admin password is permanently locked and cannot be deleted');
+    END;
 
     CREATE TABLE IF NOT EXISTS mobile_otps (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,6 +175,11 @@ function createSchema(db: DatabaseSync): void {
   const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
   if (!userCols.some((c) => c.name === 'mobile_verified')) {
     db.exec('ALTER TABLE users ADD COLUMN mobile_verified INTEGER NOT NULL DEFAULT 0');
+  }
+
+  const adminCols = db.prepare('PRAGMA table_info(admin_config)').all() as Array<{ name: string }>;
+  if (!adminCols.some((c) => c.name === 'is_locked')) {
+    db.exec('ALTER TABLE admin_config ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 1');
   }
 }
 

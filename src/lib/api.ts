@@ -219,10 +219,16 @@ export const api = {
     }),
 
   getAdminStatus: () =>
-    request<{ configuredViaEnv: boolean; claimed: boolean; isAdminSession: boolean }>('/api/admin/status'),
+    request<{
+      configuredViaEnv: boolean;
+      claimed: boolean;
+      isAdminSession: boolean;
+      passwordLocked: boolean;
+      lockSource: 'env' | 'database' | 'unlocked';
+    }>('/api/admin/status'),
 
   setupAdmin: (password: string) =>
-    request<{ isAdminSession: boolean; token: string }>('/api/admin/setup', {
+    request<{ isAdminSession: boolean; token: string; passwordLocked: boolean }>('/api/admin/setup', {
       method: 'POST',
       body: JSON.stringify({ password }),
     }),
