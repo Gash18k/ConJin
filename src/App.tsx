@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { Smartphone } from 'lucide-react';
 import { AdminView } from './components/AdminView';
 import { AuthView } from './components/AuthView';
@@ -10,10 +12,22 @@ import { MessagesView } from './components/MessagesView';
 import { Navbar, type AppScreen } from './components/Navbar';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { ProfileView } from './components/ProfileView';
-import { useRealtime } from './hooks/useRealtime';
 import { useTheme } from './hooks/useTheme';
 import { api, setAuthToken } from './lib/api';
-import type { AuthUser, Interest, MessageItem, NotificationItem } from './shared/types';
+import { OperationType, auth, db, handleFirestoreError, testConnection } from './lib/firebase';
+import {
+  INTERESTS_CATALOG,
+  extractFriendlyErrorMessage,
+  getConnectionsData,
+  getNotificationsInFirebase,
+  loadAuthUser,
+  loginWithFirebase,
+  logoutFromFirebase,
+  markNotificationsReadInFirebase,
+  registerWithFirebase,
+  sendTestNotificationInFirebase,
+} from './lib/firebaseData';
+import type { AuthUser, NotificationItem } from './shared/types';
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
@@ -22,48 +36,142 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isAdminSession, setIsAdminSession] = useState(false);
-  const [wsToken, setWsToken] = useState<string | null>(null);
-  const [interests, setInterests] = useState<Interest[]>([]);
 
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [incomingRequests, setIncomingRequests] = useState(0);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [toastAlert, setToastAlert] = useState<NotificationItem | null>(null);
-  const [activeChatPeerId, setActiveChatPeerId] = useState<number | null>(null);
-  const [latestMessage, setLatestMessage] = useState<MessageItem | null>(null);
+  const [activeChatPeerId, setActiveChatPeerId] = useState<string | null>(null);
 
-  const refreshCounts = useCallback(async () => {
+  const refreshCounts = useCallback(async (targetUser?: AuthUser | null) => {
+    const activeUser = targetUser ?? user;
+    if (!activeUser) return;
     try {
-      const [connRes, notifRes] = await Promise.all([api.getConnections(), api.getNotifications()]);
+      const [connRes, notifList] = await Promise.all([
+        getConnectionsData(activeUser),
+        getNotificationsInFirebase(activeUser.id),
+      ]);
       setIncomingRequests(connRes.incoming.length);
       const totalUnread = connRes.accepted.reduce((acc, c) => acc + c.unreadCount, 0);
       setUnreadMessages(totalUnread);
-      setNotifications(notifRes.notifications);
+      setNotifications(notifList);
     } catch {
-      // ignore if unauthenticated
+      // ignore background refresh errors when Firestore rules are not yet published
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    Promise.all([api.getInterests(), api.getMe()])
-      .then(async ([intRes, meRes]) => {
-        setInterests(intRes.interests);
-        if (meRes.token) {
-          setAuthToken(meRes.token);
-          setWsToken(meRes.token);
-        }
-        setUser(meRes.user);
-        setIsAdminSession(meRes.isAdminSession);
-        if (meRes.user) {
-          setScreen('discover');
-          await refreshCounts();
-        } else if (meRes.isAdminSession) {
-          setScreen('admin');
+    void testConnection();
+
+    // Check if an operator admin session cookie is active
+    api
+      .getAdminStatus()
+      .then((res) => {
+        if (res.isAdminSession) {
+          setIsAdminSession(true);
         }
       })
-      .catch(() => {})
-      .finally(() => setBooting(false));
-  }, [refreshCounts]);
+      .catch(() => {});
+
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!firebaseUser) {
+        setUser(null);
+        setBooting(false);
+        return;
+      }
+      try {
+        const profile = await loadAuthUser(firebaseUser.uid);
+        if (profile && profile.status === 'active') {
+          setUser(profile);
+          setScreen((prev) => (prev === 'landing' || prev === 'auth' ? 'discover' : prev));
+          await refreshCounts(profile);
+        } else {
+          setUser(null);
+        }
+      } catch {
+        setUser(null);
+      } finally {
+        setBooting(false);
+      }
+    });
+
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Real-time Firestore listener for the signed-in member's notifications
+  useEffect(() => {
+    if (!user) return;
+    const notifQuery = query(
+      collection(db, 'notifications'),
+      where('userId', '==', user.id),
+      limit(50)
+    );
+    let initialLoad = true;
+    const seenIds = new Set<string>();
+
+    const unsubscribe = onSnapshot(
+      notifQuery,
+      (snapshot) => {
+        const items: NotificationItem[] = snapshot.docs.map((d) => {
+          const data = d.data();
+          const createdRaw = data.createdAt;
+          const createdAt =
+            createdRaw && typeof createdRaw === 'object' && 'toDate' in createdRaw
+              ? (createdRaw as { toDate: () => Date }).toDate().toISOString()
+              : typeof createdRaw === 'string'
+                ? createdRaw
+                : new Date().toISOString();
+          return {
+            id: d.id,
+            type: (data.type as NotificationItem['type']) ?? 'welcome',
+            title: String(data.title ?? 'Alert'),
+            body: String(data.body ?? ''),
+            targetMobile: String(data.targetMobile ?? '') || user.mobileNumber,
+            channel: data.channel === 'sms' ? 'sms' : 'mobile_push',
+            deliveryStatus: data.deliveryStatus === 'sent' ? 'sent' : 'delivered',
+            isRead: Boolean(data.isRead),
+            createdAt,
+          };
+        });
+        items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setNotifications(items);
+
+        if (initialLoad) {
+          for (const item of items) seenIds.add(item.id);
+          initialLoad = false;
+        } else {
+          for (const item of items) {
+            if (!seenIds.has(item.id)) {
+              seenIds.add(item.id);
+              setToastAlert(item);
+              if (
+                typeof window !== 'undefined' &&
+                'Notification' in window &&
+                Notification.permission === 'granted' &&
+                user.mobileAlertsEnabled
+              ) {
+                try {
+                  new Notification(`ConJin · ${item.title}`, { body: item.body });
+                } catch {
+                  // ignore notification API errors in restricted contexts
+                }
+              }
+            }
+          }
+        }
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'notifications');
+        } catch {
+          // logged by handleFirestoreError
+        }
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user]);
 
   useEffect(() => {
     if (!toastAlert) return;
@@ -71,77 +179,55 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toastAlert]);
 
-  const handleIncomingNotification = useCallback((item: NotificationItem) => {
-    setNotifications((prev) => (prev.some((n) => n.id === item.id) ? prev : [item, ...prev]));
-    setToastAlert(item);
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      try {
-        new Notification(`ConJin · ${item.title}`, {
-          body: `${item.body} (${item.targetMobile})`,
-        });
-      } catch {
-        // ignore notification API errors in restricted contexts
-      }
+  const handleLogin = async (email: string, password: string) => {
+    try {
+      const authedUser = await loginWithFirebase(email, password);
+      setUser(authedUser);
+      setScreen('discover');
+      await refreshCounts(authedUser);
+    } catch (error) {
+      throw new Error(extractFriendlyErrorMessage(error, 'Invalid email or password.'));
     }
-  }, []);
-
-  useRealtime(wsToken, {
-    onMessageNew: (message) => {
-      setLatestMessage(message);
-      void refreshCounts();
-    },
-    onConnectionRequest: () => {
-      void refreshCounts();
-    },
-    onConnectionAccepted: () => {
-      void refreshCounts();
-    },
-    onNotificationNew: handleIncomingNotification,
-  });
-
-  const handleAuthSuccess = async (authedUser: AuthUser, token: string) => {
-    setAuthToken(token);
-    setWsToken(token);
-    setUser(authedUser);
-    setScreen('discover');
-    await refreshCounts();
-  };
-
-  const handleLogin = async (mobileNumber: string, password: string) => {
-    const res = await api.login({ mobileNumber, password });
-    await handleAuthSuccess(res.user, res.token);
   };
 
   const handleRegister = async (payload: {
+    email: string;
     mobileNumber: string;
     password: string;
-    otpVerificationToken: string;
     displayName: string;
     birthDate: string;
     city: string;
     bio: string;
     interestIds: number[];
   }) => {
-    const res = await api.register(payload);
-    await handleAuthSuccess(res.user, res.token);
+    try {
+      const authedUser = await registerWithFirebase(payload);
+      setUser(authedUser);
+      setScreen('discover');
+      await refreshCounts(authedUser);
+    } catch (error) {
+      throw new Error(extractFriendlyErrorMessage(error, 'Unable to create account.'));
+    }
   };
 
   const handleMarkNotificationsRead = useCallback(async () => {
-    await api.markNotificationsRead();
+    if (!user) return;
+    await markNotificationsReadInFirebase(user.id);
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-  }, []);
+  }, [user]);
 
   const handleSendTestAlert = useCallback(async () => {
-    const res = await api.sendTestNotification();
-    handleIncomingNotification(res.notification);
-  }, [handleIncomingNotification]);
+    if (!user) return;
+    const item = await sendTestNotificationInFirebase(user);
+    setToastAlert(item);
+    setNotifications((prev) => (prev.some((n) => n.id === item.id) ? prev : [item, ...prev]));
+  }, [user]);
 
   const handleLogout = async () => {
     try {
-      await api.logout();
+      await Promise.allSettled([logoutFromFirebase(), api.logout()]);
     } finally {
       setAuthToken(null);
-      setWsToken(null);
       setUser(null);
       setIsAdminSession(false);
       setUnreadMessages(0);
@@ -158,7 +244,7 @@ export default function App() {
     setScreen('auth');
   };
 
-  const openMessagesForPeer = (peerId: number) => {
+  const openMessagesForPeer = (peerId: string) => {
     setActiveChatPeerId(peerId);
     setScreen('messages');
   };
@@ -203,7 +289,7 @@ export default function App() {
           <AuthView
             key={authMode}
             initialMode={authMode}
-            interests={interests}
+            interests={INTERESTS_CATALOG}
             onLogin={handleLogin}
             onRegister={handleRegister}
             onSwitchMode={(next) => setAuthMode(next)}
@@ -214,18 +300,19 @@ export default function App() {
         {screen === 'discover' && user && (
           <DiscoverView
             user={user}
-            interests={interests}
+            interests={INTERESTS_CATALOG}
             onOpenMessages={openMessagesForPeer}
             onOpenConnections={() => setScreen('connections')}
             onOpenProfile={() => setScreen('profile')}
-            onRefreshCounts={refreshCounts}
+            onRefreshCounts={() => void refreshCounts(user)}
           />
         )}
 
         {screen === 'connections' && user && (
           <ConnectionsView
+            user={user}
             onOpenChat={openMessagesForPeer}
-            onRefreshCounts={refreshCounts}
+            onRefreshCounts={() => void refreshCounts(user)}
             onOpenDiscover={() => setScreen('discover')}
           />
         )}
@@ -234,8 +321,7 @@ export default function App() {
           <MessagesView
             user={user}
             initialPeerId={activeChatPeerId}
-            incomingRealtimeMessage={latestMessage}
-            onRefreshCounts={refreshCounts}
+            onRefreshCounts={() => void refreshCounts(user)}
             onOpenDiscover={() => setScreen('discover')}
           />
         )}
@@ -243,7 +329,7 @@ export default function App() {
         {screen === 'profile' && user && (
           <ProfileView
             user={user}
-            interests={interests}
+            interests={INTERESTS_CATALOG}
             onUserUpdated={(updated) => setUser(updated)}
             onSendTestAlert={handleSendTestAlert}
             onOpenModeration={() => setScreen('admin')}
@@ -269,9 +355,11 @@ export default function App() {
           <div className="min-w-0 flex-1">
             <p className="font-display text-xs font-semibold text-[var(--c-text)]">{toastAlert.title}</p>
             <p className="mt-0.5 text-xs text-[var(--c-text-2)]">{toastAlert.body}</p>
-            <p className="mt-1 font-mono text-[10px] text-[var(--c-text-muted)]">
-              Mobile: {toastAlert.targetMobile}
-            </p>
+            {toastAlert.targetMobile && (
+              <p className="mt-1 font-mono text-[10px] text-[var(--c-text-muted)]">
+                Mobile: {toastAlert.targetMobile}
+              </p>
+            )}
           </div>
           <button
             type="button"

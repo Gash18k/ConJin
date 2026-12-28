@@ -54,30 +54,10 @@ export const api = {
 
   getMe: () => request<{ user: AuthUser | null; isAdminSession: boolean; token: string | null }>('/api/auth/me'),
 
-  sendOtp: (mobileNumber: string, purpose: 'register' | 'verify' = 'register') =>
-    request<{
-      ok: boolean;
-      deliveryChannel: 'ntfy' | 'sms' | 'preview';
-      maskedNumber: string;
-      ntfyTopic?: string;
-      ntfyUrl?: string;
-      expiresInSeconds: number;
-      previewCode?: string;
-    }>('/api/auth/otp/send', {
-      method: 'POST',
-      body: JSON.stringify({ mobileNumber, purpose }),
-    }),
-
-  verifyOtp: (mobileNumber: string, code: string) =>
-    request<{ ok: boolean; otpVerificationToken: string }>('/api/auth/otp/verify', {
-      method: 'POST',
-      body: JSON.stringify({ mobileNumber, code }),
-    }),
-
   register: (payload: {
+    email: string;
     mobileNumber: string;
     password: string;
-    otpVerificationToken: string;
     displayName: string;
     birthDate: string;
     city: string;
@@ -89,7 +69,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  login: (payload: { mobileNumber: string; password: string }) =>
+  login: (payload: { email: string; password: string }) =>
     request<{ user: AuthUser; token: string }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -152,7 +132,7 @@ export const api = {
     return request<{ matches: DiscoveryMatch[] }>(`/api/discover${query ? `?${query}` : ''}`);
   },
 
-  getUserProfile: (id: number) => request<{ profile: PublicProfile }>(`/api/users/${id}`),
+  getUserProfile: (id: string) => request<{ profile: PublicProfile }>(`/api/users/${id}`),
 
   getConnections: () =>
     request<{
@@ -161,27 +141,27 @@ export const api = {
       accepted: ConnectionItem[];
     }>('/api/connections'),
 
-  sendConnectionRequest: (receiverId: number, note: string) =>
-    request<{ requestId: number }>('/api/connections/request', {
+  sendConnectionRequest: (receiverId: string, note: string) =>
+    request<{ requestId: string }>('/api/connections/request', {
       method: 'POST',
       body: JSON.stringify({ receiverId, note }),
     }),
 
-  respondConnectionRequest: (requestId: number, action: 'accept' | 'decline' | 'cancel') =>
+  respondConnectionRequest: (requestId: string, action: 'accept' | 'decline' | 'cancel') =>
     request<{ status: string }>(`/api/connections/requests/${requestId}/respond`, {
       method: 'POST',
       body: JSON.stringify({ action }),
     }),
 
-  removeConnection: (userId: number) =>
+  removeConnection: (userId: string) =>
     request<{ ok: boolean }>(`/api/connections/${userId}`, {
       method: 'DELETE',
     }),
 
-  getMessages: (userId: number) =>
-    request<{ connectionId: number; messages: MessageItem[] }>(`/api/messages/${userId}`),
+  getMessages: (userId: string) =>
+    request<{ connectionId: string; messages: MessageItem[] }>(`/api/messages/${userId}`),
 
-  sendMessage: (userId: number, body: string) =>
+  sendMessage: (userId: string, body: string) =>
     request<{ message: MessageItem }>(`/api/messages/${userId}`, {
       method: 'POST',
       body: JSON.stringify({ body }),
@@ -201,19 +181,19 @@ export const api = {
 
   getBlockedUsers: () => request<{ blockedUsers: BlockedUserItem[] }>('/api/safety/blocks'),
 
-  blockUser: (userId: number) =>
+  blockUser: (userId: string) =>
     request<{ ok: boolean }>('/api/safety/block', {
       method: 'POST',
       body: JSON.stringify({ userId }),
     }),
 
-  unblockUser: (userId: number) =>
+  unblockUser: (userId: string) =>
     request<{ ok: boolean }>(`/api/safety/block/${userId}`, {
       method: 'DELETE',
     }),
 
-  reportUser: (reportedUserId: number, reason: string, details: string) =>
-    request<{ reportId: number }>('/api/safety/report', {
+  reportUser: (reportedUserId: string, reason: string, details: string) =>
+    request<{ reportId: string }>('/api/safety/report', {
       method: 'POST',
       body: JSON.stringify({ reportedUserId, reason, details }),
     }),

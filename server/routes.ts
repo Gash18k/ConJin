@@ -12,11 +12,10 @@ import {
 } from '../src/shared/matching';
 import {
   detectImageMime,
-  maskMobileNumber,
+  normalizeEmail,
   normalizeMobileNumber,
+  validateEmail,
   validateMessageBody,
-  validateMobileNumber,
-  validateOtpCode,
   validateProfileUpdateInput,
   validateRegistrationInput,
   validateReportInput,
@@ -47,25 +46,14 @@ import { UPLOAD_DIR } from './db';
 import { dispatchMobileNotification } from './notifications';
 import { emitToUser } from './realtime';
 import {
-  deriveNtfyTopic,
-  getNtfyPrefix,
-  getNtfyUrl,
-  resolveSmsProvider,
-  sendMobileMessage,
-} from './smsProviders';
-import {
   clearSessionCookie,
   createRateLimiter,
   csrfProtection,
   extractTokenFromRequest,
-  hashOtpCode,
   hashPassword,
   setSessionCookie,
-  signOtpVerificationToken,
   signSessionToken,
   verifyConstantTimeSecret,
-  verifyOtpCodeHash,
-  verifyOtpVerificationToken,
   verifyPassword,
   verifySessionToken,
   type SessionPayload,
@@ -90,7 +78,7 @@ function getInterestsForUser(db: DatabaseSync, userId: number): Interest[] {
 function getAuthUserById(db: DatabaseSync, userId: number): AuthUser | null {
   const row = db
     .prepare(
-      `SELECT u.id, u.mobile_number, u.mobile_verified, u.mobile_alerts_enabled, u.role, u.status, u.created_at,
+      `SELECT u.id, u.email, u.mobile_number, u.mobile_alerts_enabled, u.role, u.status, u.created_at,
               p.display_name, p.avatar_url, p.age, p.city, p.bio, p.visibility,
               pr.min_age, pr.max_age, pr.preferred_city, pr.prioritize_shared_interests
        FROM users u
@@ -101,8 +89,8 @@ function getAuthUserById(db: DatabaseSync, userId: number): AuthUser | null {
     .get(userId) as
     | {
         id: number;
+        email: string | null;
         mobile_number: string;
-        mobile_verified: number;
         mobile_alerts_enabled: number;
         role: UserRole;
         status: AccountStatus;
@@ -123,11 +111,10 @@ function getAuthUserById(db: DatabaseSync, userId: number): AuthUser | null {
   if (!row) return null;
 
   return {
-    id: row.id,
+    id: String(row.id),
+    email: row.email ?? '',
     mobileNumber: row.mobile_number,
-    mobileVerified: Boolean(row.mobile_verified),
     mobileAlertsEnabled: Boolean(row.mobile_alerts_enabled),
-    ntfyTopic: deriveNtfyTopic(getNtfyPrefix(), row.mobile_number),
     role: row.role,
     status: row.status,
     displayName: row.display_name,
@@ -147,7 +134,7 @@ function getAuthUserById(db: DatabaseSync, userId: number): AuthUser | null {
   };
 }
 
-function getBlockedSet(db: DatabaseSync, userId: number): Set<number> {
+function getBlockedSet(db: DatabaseSync, userId: number): Set<string> {
   const rows = db
     .prepare(
       `SELECT blocked_id AS other_id FROM blocked_users WHERE blocker_id = ?
@@ -155,7 +142,7 @@ function getBlockedSet(db: DatabaseSync, userId: number): Set<number> {
        SELECT blocker_id AS other_id FROM blocked_users WHERE blocked_id = ?`
     )
     .all(userId, userId) as Array<{ other_id: number }>;
-  return new Set(rows.map((r) => r.other_id));
+  return new Set(rows.map((r) => String(r.other_id)));
 }
 
 function getConnectionBetween(
@@ -204,7 +191,7 @@ function loadAllCandidates(db: DatabaseSync): CompatibilityCandidateInput[] {
   }
 
   return rows.map((r) => ({
-    userId: r.user_id,
+    userId: String(r.user_id),
     displayName: r.display_name,
     avatarUrl: r.avatar_url,
     age: r.age,
@@ -219,7 +206,6 @@ function loadAllCandidates(db: DatabaseSync): CompatibilityCandidateInput[] {
 export function createApiRouter(db: DatabaseSync): express.Router {
   const router = express.Router();
 
-  const otpSendLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 12 });
   const authRateLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
   const writeRateLimiter = createRateLimiter({ windowMs: 60_000, max: 90 });
 
@@ -306,130 +292,12 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     res.json({ interests });
   });
 
-  // Mobile OTP Verification routes
-  router.post('/auth/otp/send', otpSendLimiter, async (req, res) => {
-    const mobileNumber = normalizeMobileNumber(String(req.body?.mobileNumber ?? ''));
-    const purpose = String(req.body?.purpose ?? 'register');
-
-    const mobileErr = validateMobileNumber(mobileNumber);
-    if (mobileErr) {
-      res.status(400).json({ error: mobileErr });
-      return;
-    }
-
-    if (purpose === 'register') {
-      const existing = db.prepare('SELECT id FROM users WHERE mobile_number = ?').get(mobileNumber);
-      if (existing) {
-        res.status(409).json({ error: 'An account with this mobile number already exists.' });
-        return;
-      }
-    }
-
-    const code = String(crypto.randomInt(100000, 1000000));
-    const codeHash = hashOtpCode(mobileNumber, code);
-    const expiresAt = Math.floor(Date.now() / 1000) + 600;
-
-    // Clear previous unverified codes for this number
-    db.prepare('DELETE FROM mobile_otps WHERE mobile_number = ? AND verified_at IS NULL').run(mobileNumber);
-    db.prepare(
-      'INSERT INTO mobile_otps (mobile_number, code_hash, attempts, expires_at) VALUES (?, ?, 0, ?)'
-    ).run(mobileNumber, codeHash, expiresAt);
-
-    const provider = resolveSmsProvider();
-    if (provider !== 'preview') {
-      const result = await sendMobileMessage({
-        to: mobileNumber,
-        title: 'ConJin Verification Code',
-        message: `Your ConJin verification code is ${code}. It expires in 10 minutes.`,
-        priority: 'high',
-        tags: 'lock',
-      });
-      if (!result.ok) {
-        res.status(502).json({
-          error: result.error || `Unable to dispatch OTP via ${provider}. Please try again.`,
-        });
-        return;
-      }
-      const ntfyTopic = result.topic;
-      res.json({
-        ok: true,
-        deliveryChannel: provider === 'ntfy' ? 'ntfy' : 'sms',
-        maskedNumber: maskMobileNumber(mobileNumber),
-        ntfyTopic,
-        ntfyUrl: ntfyTopic ? getNtfyUrl(ntfyTopic) : undefined,
-        expiresInSeconds: 600,
-      });
-      return;
-    }
-
-    res.json({
-      ok: true,
-      deliveryChannel: 'preview',
-      maskedNumber: maskMobileNumber(mobileNumber),
-      expiresInSeconds: 600,
-      previewCode: code,
-    });
-  });
-
-  router.post('/auth/otp/verify', authRateLimiter, (req, res) => {
-    const mobileNumber = normalizeMobileNumber(String(req.body?.mobileNumber ?? ''));
-    const code = String(req.body?.code ?? '').trim();
-
-    const mobileErr = validateMobileNumber(mobileNumber);
-    if (mobileErr) {
-      res.status(400).json({ error: mobileErr });
-      return;
-    }
-    const otpErr = validateOtpCode(code);
-    if (otpErr) {
-      res.status(400).json({ error: otpErr });
-      return;
-    }
-
-    const row = db
-      .prepare(
-        `SELECT id, code_hash, attempts, expires_at
-         FROM mobile_otps
-         WHERE mobile_number = ? AND verified_at IS NULL
-         ORDER BY id DESC LIMIT 1`
-      )
-      .get(mobileNumber) as
-      | { id: number; code_hash: string; attempts: number; expires_at: number }
-      | undefined;
-
-    if (!row) {
-      res.status(400).json({ error: 'No active verification code found. Request a new OTP.' });
-      return;
-    }
-
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (row.expires_at < nowSec) {
-      res.status(400).json({ error: 'Verification code expired. Please request a new OTP.' });
-      return;
-    }
-
-    if (row.attempts >= 5) {
-      res.status(429).json({ error: 'Too many invalid attempts. Request a new verification code.' });
-      return;
-    }
-
-    if (!verifyOtpCodeHash(mobileNumber, code, row.code_hash)) {
-      db.prepare('UPDATE mobile_otps SET attempts = attempts + 1 WHERE id = ?').run(row.id);
-      res.status(400).json({ error: 'Incorrect 6-digit verification code.' });
-      return;
-    }
-
-    db.prepare("UPDATE mobile_otps SET verified_at = datetime('now') WHERE id = ?").run(row.id);
-    const otpVerificationToken = signOtpVerificationToken(mobileNumber);
-    res.json({ ok: true, otpVerificationToken });
-  });
-
-  // Auth routes
+  // Auth routes (Email + Password login; mobile number stored privately without OTP)
   router.post('/auth/register', authRateLimiter, (req, res) => {
     const body = req.body ?? {};
+    const email = normalizeEmail(String(body.email ?? ''));
     const mobileNumber = normalizeMobileNumber(String(body.mobileNumber ?? ''));
     const password = String(body.password ?? '');
-    const otpVerificationToken = String(body.otpVerificationToken ?? '');
     const displayName = String(body.displayName ?? '').trim();
     const birthDate = String(body.birthDate ?? '').trim();
     const city = normalizeCity(String(body.city ?? ''));
@@ -438,14 +306,9 @@ export function createApiRouter(db: DatabaseSync): express.Router {
       ? body.interestIds.map((id: unknown) => Number(id)).filter((n: number) => Number.isInteger(n) && n > 0)
       : [];
 
-    const err = validateRegistrationInput({ mobileNumber, password, displayName, birthDate, city });
+    const err = validateRegistrationInput({ email, mobileNumber, password, displayName, birthDate, city });
     if (err) {
       res.status(400).json({ error: err });
-      return;
-    }
-
-    if (!verifyOtpVerificationToken(otpVerificationToken, mobileNumber)) {
-      res.status(400).json({ error: 'Please verify your mobile number with the 6-digit OTP first.' });
       return;
     }
 
@@ -455,8 +318,14 @@ export function createApiRouter(db: DatabaseSync): express.Router {
       return;
     }
 
-    const existing = db.prepare('SELECT id FROM users WHERE mobile_number = ?').get(mobileNumber);
-    if (existing) {
+    const existingEmail = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email);
+    if (existingEmail) {
+      res.status(409).json({ error: 'An account with this email address already exists.' });
+      return;
+    }
+
+    const existingMobile = db.prepare('SELECT id FROM users WHERE mobile_number = ?').get(mobileNumber);
+    if (existingMobile) {
       res.status(409).json({ error: 'An account with this mobile number already exists.' });
       return;
     }
@@ -466,9 +335,9 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     // Platform rule: profiles are private by default
     const userInsert = db
       .prepare(
-        "INSERT INTO users (mobile_number, mobile_verified, mobile_alerts_enabled, password_hash, role, status, birth_date) VALUES (?, 1, 1, ?, 'user', 'active', ?)"
+        "INSERT INTO users (email, mobile_number, mobile_verified, mobile_alerts_enabled, password_hash, role, status, birth_date) VALUES (?, ?, 0, 1, ?, 'user', 'active', ?)"
       )
-      .run(mobileNumber, passwordHash, birthDate);
+      .run(email, mobileNumber, passwordHash, birthDate);
     const userId = Number(userInsert.lastInsertRowid);
 
     db.prepare(
@@ -487,8 +356,8 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     dispatchMobileNotification(db, {
       userId,
       type: 'welcome',
-      title: 'Mobile alerts enabled',
-      body: `Verified alerts for matches and chats will go to ${mobileNumber}.`,
+      title: 'Welcome to ConJin',
+      body: `Alerts for matches and chats will go to ${mobileNumber}.`,
     });
 
     const user = getAuthUserById(db, userId);
@@ -498,20 +367,25 @@ export function createApiRouter(db: DatabaseSync): express.Router {
   });
 
   router.post('/auth/login', authRateLimiter, (req, res) => {
-    const mobileNumber = normalizeMobileNumber(String(req.body?.mobileNumber ?? ''));
+    const email = normalizeEmail(String(req.body?.email ?? ''));
     const password = String(req.body?.password ?? '');
 
-    if (!mobileNumber || !password) {
-      res.status(400).json({ error: 'Mobile number and password are required.' });
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+
+    if (validateEmail(email)) {
+      res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
 
     const row = db
-      .prepare('SELECT id, password_hash, role, status FROM users WHERE mobile_number = ?')
-      .get(mobileNumber) as { id: number; password_hash: string; role: UserRole; status: AccountStatus } | undefined;
+      .prepare('SELECT id, password_hash, role, status FROM users WHERE lower(email) = ?')
+      .get(email) as { id: number; password_hash: string; role: UserRole; status: AccountStatus } | undefined;
 
     if (!row || !verifyPassword(password, row.password_hash)) {
-      res.status(401).json({ error: 'Invalid mobile number or password.' });
+      res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
 
@@ -546,7 +420,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
       res.json({ user: null, isAdminSession: false, token: null });
       return;
     }
-    const token = signSessionToken(user.id, req.auth.role);
+    const token = signSessionToken(req.auth.userId, req.auth.role);
     res.json({ user, isAdminSession: req.auth.role === 'admin', token });
   });
 
@@ -685,17 +559,17 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     const connRows = db
       .prepare('SELECT user_a_id, user_b_id FROM connections WHERE user_a_id = ? OR user_b_id = ?')
       .all(userId, userId) as Array<{ user_a_id: number; user_b_id: number }>;
-    const connectedUserIds = new Set(connRows.map((r) => (r.user_a_id === userId ? r.user_b_id : r.user_a_id)));
+    const connectedUserIds = new Set(connRows.map((r) => String(r.user_a_id === userId ? r.user_b_id : r.user_a_id)));
 
     const sentRows = db
       .prepare("SELECT id, receiver_id FROM connection_requests WHERE sender_id = ? AND status = 'pending'")
       .all(userId) as Array<{ id: number; receiver_id: number }>;
-    const pendingSentMap = new Map(sentRows.map((r) => [r.receiver_id, r.id]));
+    const pendingSentMap = new Map(sentRows.map((r) => [String(r.receiver_id), String(r.id)]));
 
     const receivedRows = db
       .prepare("SELECT id, sender_id FROM connection_requests WHERE receiver_id = ? AND status = 'pending'")
       .all(userId) as Array<{ id: number; sender_id: number }>;
-    const pendingReceivedMap = new Map(receivedRows.map((r) => [r.sender_id, r.id]));
+    const pendingReceivedMap = new Map(receivedRows.map((r) => [String(r.sender_id), String(r.id)]));
 
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const interest = typeof req.query.interest === 'string' ? req.query.interest : '';
@@ -737,7 +611,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     }
 
     const blocked = getBlockedSet(db, viewerId);
-    if (blocked.has(targetId)) {
+    if (blocked.has(String(targetId))) {
       res.status(404).json({ error: 'Profile unavailable.' });
       return;
     }
@@ -818,17 +692,17 @@ export function createApiRouter(db: DatabaseSync): express.Router {
       row: { id: number; sender_id: number; receiver_id: number; status: 'pending'; note: string; created_at: string },
       otherId: number
     ): ConnectionRequestItem | null => {
-      if (blocked.has(otherId)) return null;
-      const cand = candidateMap.get(otherId);
+      if (blocked.has(String(otherId))) return null;
+      const cand = candidateMap.get(String(otherId));
       if (!cand || cand.status !== 'active') return null;
       const compat = computeCompatibility(
         { userId: viewer.id, city: viewer.city, interests: viewer.interests, preferences: viewer.preferences },
         cand
       );
       return {
-        id: row.id,
-        senderId: row.sender_id,
-        receiverId: row.receiver_id,
+        id: String(row.id),
+        senderId: String(row.sender_id),
+        receiverId: String(row.receiver_id),
         status: row.status,
         note: row.note,
         createdAt: row.created_at,
@@ -863,8 +737,8 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     const accepted: ConnectionItem[] = [];
     for (const c of connRows) {
       const otherId = c.user_a_id === userId ? c.user_b_id : c.user_a_id;
-      if (blocked.has(otherId)) continue;
-      const cand = candidateMap.get(otherId);
+      if (blocked.has(String(otherId))) continue;
+      const cand = candidateMap.get(String(otherId));
       if (!cand || cand.status !== 'active') continue;
 
       const lastMsg = db
@@ -876,7 +750,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
         .get(c.id, userId) as { cnt: number };
 
       accepted.push({
-        connectionId: c.id,
+        connectionId: String(c.id),
         userId: cand.userId,
         displayName: cand.displayName,
         avatarUrl: cand.avatarUrl,
@@ -886,7 +760,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
         interests: cand.interests,
         connectedAt: c.created_at,
         lastMessage: lastMsg
-          ? { body: lastMsg.body, createdAt: lastMsg.created_at, senderId: lastMsg.sender_id }
+          ? { body: lastMsg.body, createdAt: lastMsg.created_at, senderId: String(lastMsg.sender_id) }
           : null,
         unreadCount: unread.cnt,
       });
@@ -906,7 +780,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     }
 
     const blocked = getBlockedSet(db, senderId);
-    if (blocked.has(receiverId)) {
+    if (blocked.has(String(receiverId))) {
       res.status(403).json({ error: 'Cannot send connection request to this user.' });
       return;
     }
@@ -1003,7 +877,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
 
     // Accept: check block first
     const blocked = getBlockedSet(db, userId);
-    if (blocked.has(reqRow.sender_id)) {
+    if (blocked.has(String(reqRow.sender_id))) {
       res.status(403).json({ error: 'Cannot accept request from a blocked user.' });
       return;
     }
@@ -1054,7 +928,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     }
 
     const blocked = getBlockedSet(db, viewerId);
-    if (blocked.has(otherId)) {
+    if (blocked.has(String(otherId))) {
       res.status(403).json({ error: 'Messaging is unavailable with this account.' });
       return;
     }
@@ -1088,10 +962,10 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     }>;
 
     const messages: MessageItem[] = rows.map((r) => ({
-      id: r.id,
-      connectionId: r.connection_id,
-      senderId: r.sender_id,
-      receiverId: r.receiver_id,
+      id: String(r.id),
+      connectionId: String(r.connection_id),
+      senderId: String(r.sender_id),
+      receiverId: String(r.receiver_id),
       body: r.body,
       isRead: Boolean(r.is_read),
       createdAt: r.created_at,
@@ -1117,7 +991,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     }
 
     const blocked = getBlockedSet(db, senderId);
-    if (blocked.has(receiverId)) {
+    if (blocked.has(String(receiverId))) {
       res.status(403).json({ error: 'Messaging is unavailable with this user.' });
       return;
     }
@@ -1152,10 +1026,10 @@ export function createApiRouter(db: DatabaseSync): express.Router {
     };
 
     const message: MessageItem = {
-      id: saved.id,
-      connectionId: saved.connection_id,
-      senderId: saved.sender_id,
-      receiverId: saved.receiver_id,
+      id: String(saved.id),
+      connectionId: String(saved.connection_id),
+      senderId: String(saved.sender_id),
+      receiverId: String(saved.receiver_id),
       body: saved.body,
       isRead: Boolean(saved.is_read),
       createdAt: saved.created_at,
@@ -1199,7 +1073,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
 
     res.json({
       notifications: rows.map((r) => ({
-        id: r.id,
+        id: String(r.id),
         type: r.type,
         title: r.title,
         body: r.body,
@@ -1412,7 +1286,7 @@ export function createApiRouter(db: DatabaseSync): express.Router {
   router.get('/admin/users', requireAdmin, (_req, res) => {
     const rows = db
       .prepare(
-        `SELECT u.id, u.mobile_number AS mobileNumber, u.role, u.status, u.created_at AS createdAt,
+        `SELECT u.id, u.email, u.mobile_number AS mobileNumber, u.role, u.status, u.created_at AS createdAt,
                 p.display_name AS displayName, p.city, p.age, p.visibility,
                 (SELECT COUNT(*) FROM reports r WHERE r.reported_user_id = u.id) AS reportCount
          FROM users u

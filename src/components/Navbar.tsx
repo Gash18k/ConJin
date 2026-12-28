@@ -315,7 +315,7 @@ export const Navbar: React.FC<AppShellProps> = ({
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-xs font-semibold text-[var(--c-text)]">{item.title}</p>
                               <span className="font-mono text-[10px] uppercase text-[var(--c-accent-text)]">
-                                {item.channel === 'ntfy' ? 'ntfy' : item.channel === 'sms' ? 'SMS' : 'Mobile'}
+                                {item.channel === 'sms' ? 'SMS' : 'Mobile'}
                               </span>
                             </div>
                             <p className="text-xs text-[var(--c-text-2)] leading-relaxed">{item.body}</p>

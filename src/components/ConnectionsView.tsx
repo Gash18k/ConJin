@@ -1,16 +1,23 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, MessageCircle, UserMinus, X } from 'lucide-react';
-import { api } from '../lib/api';
-import type { ConnectionItem, ConnectionRequestItem } from '../shared/types';
+import {
+  extractFriendlyErrorMessage,
+  getConnectionsData,
+  removeConnectionInFirebase,
+  respondConnectionRequest,
+} from '../lib/firebaseData';
+import type { AuthUser, ConnectionItem, ConnectionRequestItem } from '../shared/types';
 import { Avatar } from './Avatar';
 
 interface ConnectionsViewProps {
-  onOpenChat: (userId: number) => void;
+  user: AuthUser;
+  onOpenChat: (userId: string) => void;
   onRefreshCounts: () => void;
   onOpenDiscover: () => void;
 }
 
 export const ConnectionsView: React.FC<ConnectionsViewProps> = ({
+  user,
   onOpenChat,
   onRefreshCounts,
   onOpenDiscover,
@@ -21,13 +28,13 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({
   const [accepted, setAccepted] = useState<ConnectionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await api.getConnections();
+      const res = await getConnectionsData(user);
       setIncoming(res.incoming);
       setSent(res.sent);
       setAccepted(res.accepted);
@@ -35,39 +42,39 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({
         setTab('accepted');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load matches.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to load matches.'));
     } finally {
       setLoading(false);
     }
-  }, [tab]);
+  }, [user, tab]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
-  const handleRespond = async (requestId: number, action: 'accept' | 'decline' | 'cancel') => {
+  const handleRespond = async (requestId: string, action: 'accept' | 'decline' | 'cancel') => {
     setBusyId(requestId);
     setError('');
     try {
-      await api.respondConnectionRequest(requestId, action);
+      await respondConnectionRequest(user, requestId, action);
       await loadData();
       onRefreshCounts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed.');
+      setError(extractFriendlyErrorMessage(err, 'Action failed.'));
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleRemoveConnection = async (userId: number) => {
+  const handleRemoveConnection = async (userId: string) => {
     setBusyId(userId);
     setError('');
     try {
-      await api.removeConnection(userId);
+      await removeConnectionInFirebase(userId);
       await loadData();
       onRefreshCounts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to remove match.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to remove match.'));
     } finally {
       setBusyId(null);
     }

@@ -42,6 +42,7 @@ function createSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT,
       mobile_number TEXT NOT NULL UNIQUE,
       mobile_verified INTEGER NOT NULL DEFAULT 0,
       mobile_alerts_enabled INTEGER NOT NULL DEFAULT 1,
@@ -160,22 +161,16 @@ function createSchema(db: DatabaseSync): void {
     BEGIN
       SELECT RAISE(ABORT, 'Admin password is permanently locked and cannot be deleted');
     END;
-
-    CREATE TABLE IF NOT EXISTS mobile_otps (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      mobile_number TEXT NOT NULL,
-      code_hash TEXT NOT NULL,
-      attempts INTEGER NOT NULL DEFAULT 0,
-      expires_at INTEGER NOT NULL,
-      verified_at TEXT,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+  if (!userCols.some((c) => c.name === 'email')) {
+    db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+  }
   if (!userCols.some((c) => c.name === 'mobile_verified')) {
     db.exec('ALTER TABLE users ADD COLUMN mobile_verified INTEGER NOT NULL DEFAULT 0');
   }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users(lower(email)) WHERE email IS NOT NULL');
 
   const adminCols = db.prepare('PRAGMA table_info(admin_config)').all() as Array<{ name: string }>;
   if (!adminCols.some((c) => c.name === 'is_locked')) {

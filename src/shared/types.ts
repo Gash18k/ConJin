@@ -18,11 +18,10 @@ export interface DiscoveryPreferences {
 }
 
 export interface AuthUser {
-  id: number;
+  id: string;
+  email: string;
   mobileNumber: string;
-  mobileVerified: boolean;
   mobileAlertsEnabled: boolean;
-  ntfyTopic?: string;
   role: UserRole;
   status: AccountStatus;
   displayName: string;
@@ -37,7 +36,7 @@ export interface AuthUser {
 }
 
 export interface PublicProfile {
-  id: number;
+  id: string;
   displayName: string;
   avatarUrl: string | null;
   age: number;
@@ -49,7 +48,7 @@ export interface PublicProfile {
 }
 
 export interface DiscoveryMatch {
-  userId: number;
+  userId: string;
   displayName: string;
   avatarUrl: string | null;
   age: number;
@@ -61,18 +60,18 @@ export interface DiscoveryMatch {
   compatibilityScore: number;
   reasonSummary: string;
   connectionState: 'none' | 'pending_sent' | 'pending_received' | 'connected';
-  requestId?: number;
+  requestId?: string;
 }
 
 export interface ConnectionRequestItem {
-  id: number;
-  senderId: number;
-  receiverId: number;
+  id: string;
+  senderId: string;
+  receiverId: string;
   status: ConnectionRequestStatus;
   note: string;
   createdAt: string;
   otherUser: {
-    id: number;
+    id: string;
     displayName: string;
     avatarUrl: string | null;
     age: number;
@@ -83,8 +82,8 @@ export interface ConnectionRequestItem {
 }
 
 export interface ConnectionItem {
-  connectionId: number;
-  userId: number;
+  connectionId: string;
+  userId: string;
   displayName: string;
   avatarUrl: string | null;
   age: number;
@@ -95,35 +94,35 @@ export interface ConnectionItem {
   lastMessage?: {
     body: string;
     createdAt: string;
-    senderId: number;
+    senderId: string;
   } | null;
   unreadCount: number;
 }
 
 export interface MessageItem {
-  id: number;
-  connectionId: number;
-  senderId: number;
-  receiverId: number;
+  id: string;
+  connectionId: string;
+  senderId: string;
+  receiverId: string;
   body: string;
   isRead: boolean;
   createdAt: string;
 }
 
 export interface NotificationItem {
-  id: number;
+  id: string;
   type: 'connection_request' | 'connection_accepted' | 'message' | 'moderation' | 'welcome' | 'test';
   title: string;
   body: string;
   targetMobile: string;
-  channel: 'ntfy' | 'sms' | 'mobile_push';
+  channel: 'sms' | 'mobile_push';
   deliveryStatus: 'sent' | 'delivered';
   isRead: boolean;
   createdAt: string;
 }
 
 export interface BlockedUserItem {
-  userId: number;
+  userId: string;
   displayName: string;
   city: string;
   createdAt: string;
@@ -131,6 +130,7 @@ export interface BlockedUserItem {
 
 export interface AdminUserRow {
   id: number;
+  email: string | null;
   mobileNumber: string;
   role: UserRole;
   status: AccountStatus;

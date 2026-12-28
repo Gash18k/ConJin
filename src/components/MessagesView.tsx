@@ -1,14 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Ban, Send, ShieldAlert } from 'lucide-react';
-import { api } from '../lib/api';
+import {
+  blockUserInFirebase,
+  extractFriendlyErrorMessage,
+  getConnectionsData,
+  reportUserInFirebase,
+  sendMessageInFirebase,
+  sortedPairId,
+  subscribeMessagesForConnection,
+} from '../lib/firebaseData';
 import type { AuthUser, ConnectionItem, MessageItem } from '../shared/types';
 import { Avatar } from './Avatar';
 import { BlockConfirmModal, ReportModal } from './SafetyModals';
 
 interface MessagesViewProps {
   user: AuthUser;
-  initialPeerId: number | null;
-  incomingRealtimeMessage: MessageItem | null;
+  initialPeerId: string | null;
   onRefreshCounts: () => void;
   onOpenDiscover: () => void;
 }
@@ -23,12 +30,11 @@ function formatTime(iso: string): string {
 export const MessagesView: React.FC<MessagesViewProps> = ({
   user,
   initialPeerId,
-  incomingRealtimeMessage,
   onRefreshCounts,
   onOpenDiscover,
 }) => {
   const [threads, setThreads] = useState<ConnectionItem[]>([]);
-  const [activePeerId, setActivePeerId] = useState<number | null>(initialPeerId);
+  const [activePeerId, setActivePeerId] = useState<string | null>(initialPeerId);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [draft, setDraft] = useState('');
   const [loadingThreads, setLoadingThreads] = useState(true);
@@ -45,7 +51,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   const loadThreads = useCallback(async () => {
     setLoadingThreads(true);
     try {
-      const res = await api.getConnections();
+      const res = await getConnectionsData(user);
       setThreads(res.accepted);
       setActivePeerId((current) => {
         if (initialPeerId && res.accepted.some((c) => c.userId === initialPeerId)) {
@@ -57,74 +63,63 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         return res.accepted[0]?.userId ?? null;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load conversations.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to load conversations.'));
     } finally {
       setLoadingThreads(false);
     }
-  }, [initialPeerId]);
+  }, [user, initialPeerId]);
 
   useEffect(() => {
     void loadThreads();
   }, [loadThreads]);
 
-  const loadMessages = useCallback(
-    async (peerId: number) => {
-      setLoadingMessages(true);
-      setError('');
-      try {
-        const res = await api.getMessages(peerId);
-        setMessages(res.messages);
+  useEffect(() => {
+    if (!activePeerId) {
+      setMessages([]);
+      setLoadingMessages(false);
+      return;
+    }
+
+    const connectionId = sortedPairId(user.id, activePeerId);
+    setLoadingMessages(true);
+    setError('');
+
+    const unsubscribe = subscribeMessagesForConnection(
+      connectionId,
+      user.id,
+      (liveMessages) => {
+        setMessages(liveMessages);
+        setLoadingMessages(false);
         setThreads((prev) =>
-          prev.map((t) => (t.userId === peerId ? { ...t, unreadCount: 0 } : t))
+          prev.map((t) => (t.userId === activePeerId ? { ...t, unreadCount: 0 } : t))
         );
+        const last = liveMessages[liveMessages.length - 1];
+        if (last) {
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.connectionId === connectionId
+                ? {
+                    ...t,
+                    lastMessage: {
+                      body: last.body,
+                      createdAt: last.createdAt,
+                      senderId: last.senderId,
+                    },
+                  }
+                : t
+            )
+          );
+        }
         onRefreshCounts();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load messages.');
-      } finally {
+      },
+      (msg) => {
+        setError(msg);
         setLoadingMessages(false);
       }
-    },
-    [onRefreshCounts]
-  );
-
-  useEffect(() => {
-    if (activePeerId !== null) {
-      void loadMessages(activePeerId);
-    } else {
-      setMessages([]);
-    }
-  }, [activePeerId, loadMessages]);
-
-  const activeConnectionIdRef = useRef<number | null>(null);
-  activeConnectionIdRef.current = threads.find((t) => t.userId === activePeerId)?.connectionId ?? null;
-  const lastHandledRealtimeIdRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!incomingRealtimeMessage) return;
-    const msg = incomingRealtimeMessage;
-    if (lastHandledRealtimeIdRef.current === msg.id) return;
-    lastHandledRealtimeIdRef.current = msg.id;
-
-    setThreads((prev) =>
-      prev.map((t) => {
-        if (t.connectionId !== msg.connectionId) return t;
-        const isCurrentlyOpen = activePeerId === t.userId;
-        return {
-          ...t,
-          lastMessage: { body: msg.body, createdAt: msg.createdAt, senderId: msg.senderId },
-          unreadCount:
-            !isCurrentlyOpen && msg.senderId !== user.id ? t.unreadCount + 1 : t.unreadCount,
-        };
-      })
     );
 
-    if (activeConnectionIdRef.current === msg.connectionId) {
-      setMessages((prev) => {
-        if (prev.some((existing) => existing.id === msg.id)) return prev;
-        return [...prev, msg];
-      });
-    }
-  }, [incomingRealtimeMessage, activePeerId, user.id]);
+    return () => unsubscribe();
+  }, [activePeerId, user.id, onRefreshCounts]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -139,28 +134,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     setSending(true);
     setError('');
     try {
-      const res = await api.sendMessage(activeThread.userId, text);
+      await sendMessageInFirebase(user, activeThread.userId, text);
       setDraft('');
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === res.message.id)) return prev;
-        return [...prev, res.message];
-      });
-      setThreads((prev) =>
-        prev.map((t) =>
-          t.userId === activeThread.userId
-            ? {
-                ...t,
-                lastMessage: {
-                  body: res.message.body,
-                  createdAt: res.message.createdAt,
-                  senderId: res.message.senderId,
-                },
-              }
-            : t
-        )
-      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Message could not be sent.');
+      setError(extractFriendlyErrorMessage(err, 'Message could not be sent.'));
     } finally {
       setSending(false);
     }
@@ -369,7 +346,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           targetName={reportTarget.displayName}
           onClose={() => setReportTarget(null)}
           onSubmit={async (reason, details) => {
-            await api.reportUser(reportTarget.userId, reason, details);
+            await reportUserInFirebase(reportTarget.userId, reason, details);
             setFeedback(`Report filed for ${reportTarget.displayName}.`);
           }}
         />
@@ -380,7 +357,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           targetName={blockTarget.displayName}
           onClose={() => setBlockTarget(null)}
           onConfirm={async () => {
-            await api.blockUser(blockTarget.userId);
+            await blockUserInFirebase(blockTarget.userId, blockTarget.displayName, blockTarget.city);
             setFeedback(`${blockTarget.displayName} has been blocked.`);
             setActivePeerId(null);
             await loadThreads();

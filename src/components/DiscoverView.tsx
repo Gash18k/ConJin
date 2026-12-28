@@ -15,7 +15,14 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { api } from '../lib/api';
+import {
+  blockUserInFirebase,
+  discoverMatches,
+  extractFriendlyErrorMessage,
+  reportUserInFirebase,
+  respondConnectionRequest,
+  sendConnectionRequest,
+} from '../lib/firebaseData';
 import type { AuthUser, DiscoveryMatch, Interest } from '../shared/types';
 import { Avatar } from './Avatar';
 import { BlockConfirmModal, ReportModal } from './SafetyModals';
@@ -23,7 +30,7 @@ import { BlockConfirmModal, ReportModal } from './SafetyModals';
 interface DiscoverViewProps {
   user: AuthUser;
   interests: Interest[];
-  onOpenMessages: (userId: number) => void;
+  onOpenMessages: (userId: string) => void;
   onOpenConnections: () => void;
   onOpenProfile: () => void;
   onRefreshCounts: () => void;
@@ -61,21 +68,21 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     setLoading(true);
     setError('');
     try {
-      const res = await api.discover({
+      const list = await discoverMatches(user, {
         q: query,
         interest: interestFilter,
         minAge,
         maxAge,
         cityOnly,
       });
-      setMatches(res.matches);
+      setMatches(list);
       setDeckIndex(0);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load discovery profiles.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to load discovery profiles.'));
     } finally {
       setLoading(false);
     }
-  }, [query, interestFilter, minAge, maxAge, cityOnly]);
+  }, [user, query, interestFilter, minAge, maxAge, cityOnly]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -84,48 +91,48 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [loadMatches]);
 
-  const handleSendRequest = async (targetUserId: number) => {
+  const handleSendRequest = async (targetUserId: string) => {
     setActionBusy(true);
     setFeedback('');
     try {
-      await api.sendConnectionRequest(targetUserId, connectNote);
+      await sendConnectionRequest(user, targetUserId, connectNote);
       setConnectNote('');
       setSelectedMatch(null);
       setFeedback('Connection request sent.');
       await loadMatches();
       onRefreshCounts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send connection request.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to send connection request.'));
     } finally {
       setActionBusy(false);
     }
   };
 
-  const handleAcceptRequest = async (requestId: number) => {
+  const handleAcceptRequest = async (requestId: string) => {
     setActionBusy(true);
     try {
-      await api.respondConnectionRequest(requestId, 'accept');
+      await respondConnectionRequest(user, requestId, 'accept');
       setSelectedMatch(null);
       setFeedback('It is a match! Messaging is now unlocked.');
       await loadMatches();
       onRefreshCounts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to accept request.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to accept request.'));
     } finally {
       setActionBusy(false);
     }
   };
 
-  const handleCancelRequest = async (requestId: number) => {
+  const handleCancelRequest = async (requestId: string) => {
     setActionBusy(true);
     try {
-      await api.respondConnectionRequest(requestId, 'cancel');
+      await respondConnectionRequest(user, requestId, 'cancel');
       setSelectedMatch(null);
       setFeedback('Pending request cancelled.');
       await loadMatches();
       onRefreshCounts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to cancel request.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to cancel request.'));
     } finally {
       setActionBusy(false);
     }
@@ -775,7 +782,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           targetName={reportTarget.displayName}
           onClose={() => setReportTarget(null)}
           onSubmit={async (reason, details) => {
-            await api.reportUser(reportTarget.userId, reason, details);
+            await reportUserInFirebase(reportTarget.userId, reason, details);
             setFeedback(`Report filed for ${reportTarget.displayName}.`);
           }}
         />
@@ -786,7 +793,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           targetName={blockTarget.displayName}
           onClose={() => setBlockTarget(null)}
           onConfirm={async () => {
-            await api.blockUser(blockTarget.userId);
+            await blockUserInFirebase(blockTarget.userId, blockTarget.displayName, blockTarget.city);
             setSelectedMatch(null);
             setFeedback(`${blockTarget.displayName} has been blocked.`);
             await loadMatches();

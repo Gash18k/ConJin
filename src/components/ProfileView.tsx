@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Camera, Check, CheckCircle2, Copy, ExternalLink, Lock, Shield, ShieldCheck, Smartphone } from 'lucide-react';
-import { api } from '../lib/api';
+import { Bell, Camera, Lock, Mail, Shield, ShieldCheck, Smartphone } from 'lucide-react';
+import {
+  extractFriendlyErrorMessage,
+  getBlockedUsersInFirebase,
+  unblockUserInFirebase,
+  updateAlertSettingsInFirebase,
+  updatePreferencesInFirebase,
+  updateProfileInFirebase,
+  uploadAvatarInFirebase,
+} from '../lib/firebaseData';
 import type { AuthUser, BlockedUserItem, Interest, VisibilityMode } from '../shared/types';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallBanner';
@@ -36,7 +44,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [togglingAlerts, setTogglingAlerts] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
-  const [copiedTopic, setCopiedTopic] = useState(false);
   const [browserPermission, setBrowserPermission] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   );
@@ -46,11 +53,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    api
-      .getBlockedUsers()
-      .then((res) => setBlockedUsers(res.blockedUsers))
+    getBlockedUsersInFirebase(user.id)
+      .then((list) => setBlockedUsers(list))
       .catch(() => {});
-  }, []);
+  }, [user.id]);
 
   const groupedInterests = useMemo(() => {
     const map = new Map<string, Interest[]>();
@@ -85,11 +91,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setError('');
       setStatusMsg('');
       try {
-        const res = await api.uploadAvatar(reader.result);
-        onUserUpdated(res.user);
+        const updated = await uploadAvatarInFirebase(reader.result);
+        onUserUpdated(updated);
         setStatusMsg('Profile photo updated.');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to upload photo.');
+        setError(extractFriendlyErrorMessage(err, 'Unable to upload photo.'));
       } finally {
         setUploadingAvatar(false);
       }
@@ -102,15 +108,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setError('');
     setStatusMsg('');
     try {
-      const res = await api.updateAlertSettings(!user.mobileAlertsEnabled);
-      onUserUpdated(res.user);
+      const updated = await updateAlertSettingsInFirebase(!user.mobileAlertsEnabled);
+      onUserUpdated(updated);
       setStatusMsg(
-        res.user.mobileAlertsEnabled
-          ? `Mobile alerts enabled for ${res.user.mobileNumber}.`
+        updated.mobileAlertsEnabled
+          ? `Mobile alerts enabled for ${updated.mobileNumber}.`
           : 'Mobile alerts paused.'
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update alert settings.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to update alert settings.'));
     } finally {
       setTogglingAlerts(false);
     }
@@ -124,7 +130,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       await onSendTestAlert();
       setStatusMsg(`Test notification dispatched to ${user.mobileNumber}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send test notification.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to send test notification.'));
     } finally {
       setSendingTest(false);
     }
@@ -142,35 +148,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setError('');
     setStatusMsg('');
     try {
-      await api.updateProfile({
+      await updateProfileInFirebase({
         displayName,
         city,
         bio,
         visibility,
         interestIds: selectedIds,
       });
-      const prefRes = await api.updatePreferences({
+      const updated = await updatePreferencesInFirebase({
         minAge,
         maxAge,
         preferredCity,
         prioritizeSharedInterests: prioritizeShared,
       });
-      onUserUpdated(prefRes.user);
+      onUserUpdated(updated);
       setStatusMsg('Profile and preferences saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save profile.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to save profile.'));
     } finally {
       setSaving(false);
     }
   };
 
-  const handleUnblock = async (blockedId: number) => {
+  const handleUnblock = async (blockedId: string) => {
     try {
-      await api.unblockUser(blockedId);
+      await unblockUserInFirebase(blockedId);
       setBlockedUsers((prev) => prev.filter((b) => b.userId !== blockedId));
       setStatusMsg('Account unblocked.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to unblock account.');
+      setError(extractFriendlyErrorMessage(err, 'Unable to unblock account.'));
     }
   };
 
@@ -215,17 +221,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             <div className="mt-5 pt-5 border-t border-[var(--c-border)] space-y-2 text-xs text-[var(--c-text-2)]">
+              {user.email && (
+                <div className="flex items-center gap-2">
+                  <Mail className="h-3.5 w-3.5 text-[var(--c-accent-text)] shrink-0" aria-hidden="true" />
+                  <span className="truncate font-mono">{user.email}</span>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <Lock className="h-3.5 w-3.5 text-[var(--c-accent-text)] shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   <span className="font-mono">{user.mobileNumber}</span> is private.
                 </span>
-                {user.mobileVerified && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-500 shrink-0">
-                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                    OTP Verified
-                  </span>
-                )}
               </div>
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-3.5 w-3.5 text-[var(--c-accent-text)] shrink-0" aria-hidden="true" />
@@ -263,50 +269,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 />
               </button>
             </div>
-
-            {user.ntfyTopic && (
-              <div className="rounded-xl border border-[var(--c-border)] bg-[var(--c-input)] p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-[var(--c-text-2)]">
-                    ntfy Push Topic (free)
-                  </span>
-                  <a
-                    href={`https://ntfy.sh/${encodeURIComponent(user.ntfyTopic)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--c-accent-text)] hover:underline"
-                  >
-                    Open ntfy
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </div>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--c-border-strong)] bg-[var(--c-surface)] px-2.5 py-1.5">
-                  <code className="font-mono text-xs text-[var(--c-text)] truncate">{user.ntfyTopic}</code>
-                  <button
-                    type="button"
-                    aria-label="Copy ntfy topic"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(user.ntfyTopic || '');
-                      setCopiedTopic(true);
-                      window.setTimeout(() => setCopiedTopic(false), 2000);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--c-accent-text)] hover:opacity-80 cursor-pointer shrink-0"
-                  >
-                    {copiedTopic ? (
-                      <>
-                        <Check className="h-3 w-3" aria-hidden="true" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" aria-hidden="true" />
-                        Copy
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
 
             <div className="flex flex-wrap gap-2">
               <button

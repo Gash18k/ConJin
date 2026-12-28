@@ -47,7 +47,7 @@ export function normalizeCity(rawCity: string): string {
 }
 
 export interface CompatibilityCandidateInput {
-  userId: number;
+  userId: string;
   displayName: string;
   avatarUrl: string | null;
   age: number;
@@ -59,7 +59,7 @@ export interface CompatibilityCandidateInput {
 }
 
 export interface CompatibilityViewerInput {
-  userId: number;
+  userId: string;
   city: string;
   interests: Interest[];
   preferences: DiscoveryPreferences;
@@ -140,10 +140,10 @@ export interface RankFilterOptions {
   minAge?: number;
   maxAge?: number;
   cityOnly?: boolean;
-  blockedUserIds: Set<number>;
-  connectedUserIds: Set<number>;
-  pendingSentMap: Map<number, number>;
-  pendingReceivedMap: Map<number, number>;
+  blockedUserIds: Set<string>;
+  connectedUserIds: Set<string>;
+  pendingSentMap: Map<string, string>;
+  pendingReceivedMap: Map<string, string>;
 }
 
 export function rankAndFilterCandidates(
@@ -197,7 +197,7 @@ export function rankAndFilterCandidates(
     const { score, sharedInterests, reasonSummary } = computeCompatibility(viewer, candidate);
 
     let connectionState: DiscoveryMatch['connectionState'] = 'none';
-    let requestId: number | undefined;
+    let requestId: string | undefined;
 
     if (isConnected) {
       connectionState = 'connected';

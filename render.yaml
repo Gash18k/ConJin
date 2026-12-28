@@ -13,10 +13,6 @@ services:
         generateValue: true
       - key: ADMIN_PASSCODE
         sync: false
-      - key: NTFY_TOPIC_PREFIX
-        value: conjin
-      - key: SMS_PROVIDER
-        value: ntfy
     disk:
       name: conjin-data
       mountPath: /var/data

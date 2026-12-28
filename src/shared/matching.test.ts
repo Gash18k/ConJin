@@ -10,9 +10,10 @@ import {
 import {
   detectImageMime,
   maskMobileNumber,
+  normalizeEmail,
   normalizeMobileNumber,
+  validateEmail,
   validateMessageBody,
-  validateOtpCode,
   validateRegistrationInput,
 } from './validation';
 import type { Interest } from './types';
@@ -44,7 +45,7 @@ test('city normalization strips street numbers and extra whitespace', () => {
 
 test('compatibility scoring rewards shared interests, age fit, and city match', () => {
   const viewer = {
-    userId: 1,
+    userId: 'u1',
     city: 'Seattle, WA',
     interests: [sampleInterests[0], sampleInterests[1], sampleInterests[2]],
     preferences: {
@@ -56,7 +57,7 @@ test('compatibility scoring rewards shared interests, age fit, and city match', 
   };
 
   const strongMatch = computeCompatibility(viewer, {
-    userId: 2,
+    userId: 'u2',
     displayName: 'Elena',
     avatarUrl: null,
     age: 27,
@@ -68,7 +69,7 @@ test('compatibility scoring rewards shared interests, age fit, and city match', 
   });
 
   const weakMatch = computeCompatibility(viewer, {
-    userId: 3,
+    userId: 'u3',
     displayName: 'Marcus',
     avatarUrl: null,
     age: 45,
@@ -85,7 +86,7 @@ test('compatibility scoring rewards shared interests, age fit, and city match', 
 
 test('ranking hides private profiles, blocked users, and suspended accounts', () => {
   const viewer = {
-    userId: 1,
+    userId: 'u1',
     city: 'Seattle, WA',
     interests: [sampleInterests[0], sampleInterests[1]],
     preferences: {
@@ -100,7 +101,7 @@ test('ranking hides private profiles, blocked users, and suspended accounts', ()
     viewer,
     [
       {
-        userId: 2,
+        userId: 'u2',
         displayName: 'Private User',
         avatarUrl: null,
         age: 26,
@@ -111,7 +112,7 @@ test('ranking hides private profiles, blocked users, and suspended accounts', ()
         interests: [sampleInterests[0]],
       },
       {
-        userId: 3,
+        userId: 'u3',
         displayName: 'Blocked User',
         avatarUrl: null,
         age: 26,
@@ -122,7 +123,7 @@ test('ranking hides private profiles, blocked users, and suspended accounts', ()
         interests: [sampleInterests[0]],
       },
       {
-        userId: 4,
+        userId: 'u4',
         displayName: 'Suspended User',
         avatarUrl: null,
         age: 26,
@@ -133,7 +134,7 @@ test('ranking hides private profiles, blocked users, and suspended accounts', ()
         interests: [sampleInterests[0]],
       },
       {
-        userId: 5,
+        userId: 'u5',
         displayName: 'Discoverable Peer',
         avatarUrl: null,
         age: 28,
@@ -145,7 +146,7 @@ test('ranking hides private profiles, blocked users, and suspended accounts', ()
       },
     ],
     {
-      blockedUserIds: new Set([3]),
+      blockedUserIds: new Set(['u3']),
       connectedUserIds: new Set(),
       pendingSentMap: new Map(),
       pendingReceivedMap: new Map(),
@@ -153,20 +154,32 @@ test('ranking hides private profiles, blocked users, and suspended accounts', ()
   );
 
   assert.equal(ranked.length, 1);
-  assert.equal(ranked[0].userId, 5);
+  assert.equal(ranked[0].userId, 'u5');
 });
 
-test('validation, mobile normalization, OTP format, and image magic-byte inspection', () => {
+test('validation, email and mobile normalization, and image magic-byte inspection', () => {
+  assert.equal(normalizeEmail('  Alex@Example.COM  '), 'alex@example.com');
+  assert.equal(validateEmail('alex@example.com'), null);
+  assert.ok(validateEmail('not-an-email'));
+  assert.ok(validateEmail(''));
+
   assert.equal(normalizeMobileNumber('+1 (555) 234-5678'), '+15552345678');
   assert.equal(normalizeMobileNumber('98765 43210'), '9876543210');
   assert.equal(maskMobileNumber('+15552345678'), '+15••••5678');
 
-  assert.equal(validateOtpCode('123456'), null);
-  assert.ok(validateOtpCode('12345'));
-  assert.ok(validateOtpCode('abcdef'));
-
   assert.ok(
     validateRegistrationInput({
+      email: 'bad-email',
+      mobileNumber: '+1 555 234 5678',
+      password: 'password123',
+      displayName: 'Alex',
+      birthDate: '1998-04-10',
+      city: 'Seattle, WA',
+    })
+  );
+  assert.ok(
+    validateRegistrationInput({
+      email: 'alex@example.com',
       mobileNumber: '12345',
       password: 'password123',
       displayName: 'Alex',
@@ -176,6 +189,7 @@ test('validation, mobile normalization, OTP format, and image magic-byte inspect
   );
   assert.equal(
     validateRegistrationInput({
+      email: 'alex@example.com',
       mobileNumber: '+1 555 234 5678',
       password: 'password123',
       displayName: 'Alex',

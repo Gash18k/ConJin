@@ -1,6 +1,6 @@
 # Deploying ConJin Anywhere
 
-ConJin builds into a single standalone Node.js 22+ app (`dist/` + `dist-server/server.mjs`) backed by built-in SQLite (`node:sqlite`) and zero-setup **ntfy** mobile OTP/notifications. You can deploy it on any platform that runs **Docker** or **Node.js 22.5+**.
+ConJin builds into a single standalone Node.js 22+ app (`dist/` + `dist-server/server.mjs`) backed by built-in SQLite (`node:sqlite`), email/password login, and free built-in real-time in-app notifications. You can deploy it on any platform that runs **Docker** or **Node.js 22.5+**.
 
 ## Important: Locked Admin Password
 - The moderation admin password is **write-once and permanently locked**:
@@ -15,8 +15,6 @@ ConJin builds into a single standalone Node.js 22+ app (`dist/` + `dist-server/s
 | `DATA_DIR` | No | `./instance` | Persistent folder for `conjin.db` and uploaded avatars |
 | `ADMIN_PASSCODE` | Recommended | *(first-run claim)* | Permanent moderation passcode |
 | `SESSION_SECRET` | Recommended | *(random per boot)* | 32+ char secret so sessions stay valid across restarts |
-| `NTFY_TOPIC_PREFIX` | No | `conjin` | Prefix used to hash each member's private `ntfy.sh` topic |
-| `SMS_PROVIDER` | No | `ntfy` | Delivery provider (`ntfy` is free and needs no API key) |
 
 ## 1. Docker Compose (VPS, Coolify, Dokploy, local server)
 ```bash

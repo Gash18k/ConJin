@@ -11,8 +11,6 @@ services:
       DATA_DIR: /data
       ADMIN_PASSCODE: ${ADMIN_PASSCODE:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
-      NTFY_TOPIC_PREFIX: ${NTFY_TOPIC_PREFIX:-conjin}
-      SMS_PROVIDER: ${SMS_PROVIDER:-ntfy}
     volumes:
       - conjin_data:/data
 

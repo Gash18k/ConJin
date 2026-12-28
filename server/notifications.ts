@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { NotificationItem } from '../src/shared/types';
 import { emitToUser } from './realtime';
-import { resolveSmsProvider, sendMobileMessage } from './smsProviders';
 
 export function dispatchMobileNotification(
   db: DatabaseSync,
@@ -18,15 +17,8 @@ export function dispatchMobileNotification(
 
   if (!recipient) return null;
 
-  const provider = resolveSmsProvider();
-  const channel: NotificationItem['channel'] =
-    !recipient.mobile_alerts_enabled || provider === 'preview'
-      ? 'mobile_push'
-      : provider === 'ntfy'
-      ? 'ntfy'
-      : 'sms';
-  const deliveryStatus: NotificationItem['deliveryStatus'] =
-    recipient.mobile_alerts_enabled && provider !== 'preview' ? 'sent' : 'delivered';
+  const channel: NotificationItem['channel'] = 'mobile_push';
+  const deliveryStatus: NotificationItem['deliveryStatus'] = 'delivered';
 
   const ins = db
     .prepare(
@@ -62,7 +54,7 @@ export function dispatchMobileNotification(
   };
 
   const item: NotificationItem = {
-    id: saved.id,
+    id: String(saved.id),
     type: saved.type,
     title: saved.title,
     body: saved.body,
@@ -74,14 +66,6 @@ export function dispatchMobileNotification(
   };
 
   if (recipient.mobile_alerts_enabled) {
-    if (provider !== 'preview') {
-      void sendMobileMessage({
-        to: recipient.mobile_number,
-        title: `ConJin - ${params.title}`,
-        message: `${params.body}`,
-        tags: params.type === 'message' ? 'speech_balloon' : params.type === 'connection_accepted' ? 'sparkles' : 'bell',
-      });
-    }
     emitToUser(params.userId, 'notification:new', item);
   }
 

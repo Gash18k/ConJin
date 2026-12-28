@@ -1,6 +1,21 @@
 import { isEligibleAge, normalizeCity } from './matching';
 import type { VisibilityMode } from './types';
 
+export function normalizeEmail(raw: string): string {
+  return String(raw ?? '').trim().toLowerCase();
+}
+
+export function validateEmail(email: string): string | null {
+  const normalized = normalizeEmail(email);
+  if (!normalized || normalized.length > 254) {
+    return 'Please enter a valid email address.';
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized)) {
+    return 'Please enter a valid email address.';
+  }
+  return null;
+}
+
 export function normalizeMobileNumber(raw: string): string {
   const trimmed = String(raw ?? '').trim();
   const hasPlus = trimmed.startsWith('+');
@@ -21,14 +36,6 @@ export function validateMobileNumber(mobileNumber: string): string | null {
   return null;
 }
 
-export function validateOtpCode(code: string): string | null {
-  const trimmed = String(code ?? '').trim();
-  if (!/^\d{6}$/.test(trimmed)) {
-    return 'Please enter the 6-digit verification code.';
-  }
-  return null;
-}
-
 export function maskMobileNumber(mobileNumber: string): string {
   const normalized = normalizeMobileNumber(mobileNumber);
   if (normalized.length <= 4) return normalized;
@@ -36,12 +43,16 @@ export function maskMobileNumber(mobileNumber: string): string {
 }
 
 export function validateRegistrationInput(input: {
+  email: string;
   mobileNumber: string;
   password: string;
   displayName: string;
   birthDate: string;
   city: string;
 }): string | null {
+  const emailErr = validateEmail(input.email);
+  if (emailErr) return emailErr;
+
   const mobileErr = validateMobileNumber(input.mobileNumber);
   if (mobileErr) return mobileErr;
 

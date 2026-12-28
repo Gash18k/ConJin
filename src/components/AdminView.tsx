@@ -402,6 +402,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onAdminAuthenticated, onBa
                   <tr key={u.id} className="hover:bg-[var(--c-surface-hover)]">
                     <td className="px-5 py-3.5">
                       <p className="font-medium text-[var(--c-text)]">{u.displayName}</p>
+                      {u.email && (
+                        <p className="text-xs text-[var(--c-text-2)]">{u.email}</p>
+                      )}
                       <p className="font-mono text-xs text-[var(--c-text-muted)] tabular-nums">{u.mobileNumber}</p>
                     </td>
                     <td className="px-5 py-3.5 text-xs text-[var(--c-text-2)]">{u.city}</td>
